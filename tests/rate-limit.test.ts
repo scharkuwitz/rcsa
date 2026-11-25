@@ -40,19 +40,20 @@ describe("createRateLimiter", () => {
     expect(limiter.retryAfter("k")).toBe(0);
   });
 
-  it("evicts expired buckets that are never touched again, and caps the number of keys", () => {
+  it("evicts expired buckets, and never drops a live bucket when the map is full", () => {
     let t = 0;
-    const limiter = createRateLimiter(5, 1000, () => t, 3);
+    const limiter = createRateLimiter(1, 1000, () => t, 2);
     limiter.fail("a");
     limiter.fail("b");
-    t = 2000; // a and b have expired
+    t = 2000; // a and b expired
     limiter.fail("c");
     limiter.fail("d");
-    limiter.fail("e"); // 3 live keys now exceed... c, d, e is exactly 3, nothing dropped
-    limiter.fail("f"); // over the cap: the oldest live bucket (c) is dropped
-    for (const k of ["c"]) expect(limiter.retryAfter(k)).toBe(0);
-    for (let i = 0; i < 4; i++) limiter.fail("f");
-    expect(limiter.retryAfter("f")).toBeGreaterThan(0);
+    expect(limiter.retryAfter("c")).toBeGreaterThan(0);
+    expect(limiter.retryAfter("d")).toBeGreaterThan(0);
+    limiter.fail("e"); // full of live buckets: e is not tracked, c and d keep their blocks
+    expect(limiter.retryAfter("c")).toBeGreaterThan(0);
+    expect(limiter.retryAfter("d")).toBeGreaterThan(0);
+    expect(limiter.retryAfter("e")).toBe(0);
   });
 
   it("release gives back one reserved attempt", () => {

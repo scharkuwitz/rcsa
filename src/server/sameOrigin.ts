@@ -2,19 +2,23 @@ import "server-only";
 import { HttpError } from "./guards";
 
 /**
- * CSRF guard for cookie-setting endpoints: a browser-sent Origin must match the host the browser
- * asked for. The Host header is used rather than `req.url`, which can carry the server's internal
- * listener address. X-Forwarded-Host is honoured only with TRUST_PROXY=1 (a proxy that sets it).
- * Only host and port are compared, not the scheme.
+ * CSRF guard for cookie-setting endpoints: a browser-sent Origin must match the scheme and host
+ * the browser asked for. The Host header is used rather than `req.url`, which can carry the
+ * server's internal listener address; the scheme comes from the request URL. X-Forwarded-Host and
+ * X-Forwarded-Proto are honoured only with TRUST_PROXY=1 (a proxy that sets them).
  */
 export function assertSameOrigin(req: Request) {
   const origin = req.headers.get("origin");
   if (!origin) return;
   const trusted = process.env.TRUST_PROXY === "1";
   const host = (trusted && req.headers.get("x-forwarded-host")) || req.headers.get("host");
-  let originHost: string | null = null;
+  const proto =
+    (trusted && req.headers.get("x-forwarded-proto")) || new URL(req.url).protocol.slice(0, -1);
+  let parsed: URL | null = null;
   try {
-    originHost = new URL(origin).host;
+    parsed = new URL(origin);
   } catch {}
-  if (!host || originHost !== host) throw new HttpError(403, "Cross-origin request");
+  if (!host || !parsed || parsed.host !== host || parsed.protocol !== `${proto}:`) {
+    throw new HttpError(403, "Cross-origin request");
+  }
 }

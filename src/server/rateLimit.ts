@@ -25,13 +25,9 @@ export function createRateLimiter(
     return list;
   }
 
-  /** Drops buckets whose window has passed, then the oldest ones if the map is still too big. */
+  /** Drops buckets whose window has passed. */
   function evict() {
     for (const key of [...hits.keys()]) recent(key);
-    for (const key of hits.keys()) {
-      if (hits.size <= maxKeys) break;
-      hits.delete(key); // Map keeps insertion order, so these are the oldest
-    }
   }
 
   return {
@@ -43,8 +39,14 @@ export function createRateLimiter(
     fail(key) {
       const list = recent(key);
       list.push(now());
+      const isNew = !hits.has(key);
       hits.set(key, list);
-      if (hits.size > maxKeys) evict();
+      if (hits.size > maxKeys) {
+        evict();
+        // Still full of live buckets: keep those (they hold real blocks) and do not track the
+        // newcomer, so memory stays bounded and no active limit is forgotten.
+        if (hits.size > maxKeys && isNew) hits.delete(key);
+      }
     },
     release(key) {
       const list = recent(key);

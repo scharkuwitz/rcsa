@@ -8,6 +8,8 @@ export function GET(_req: Request, ctx: RouteContext<"/api/companies/[companyId]
   return handle(async () => {
     const user = await requireUser();
     const { companyId } = await ctx.params;
+    // Ids are cuids; anything else (NUL, huge strings) can never match and must not reach SQL.
+    if (!/^[\w-]{1,64}$/.test(companyId)) throw new HttpError(404, "Not found");
     assertCompanyAccess(user, companyId); // 403 before the lookup, so ids of others are not probed
     const company = await db.company.findUnique({
       where: { id: companyId },
