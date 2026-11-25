@@ -1,0 +1,9 @@
+// Models are added in M1 (see memory: data-model).
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rcsa
+      POSTGRES_PASSWORD: rcsa
+      POSTGRES_DB: rcsa
+    ports:
+      - "5432:5432"
+    volumes:
+      - rcsa_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rcsa -d rcsa"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  rcsa_pgdata:
