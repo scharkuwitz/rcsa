@@ -1,7 +1,7 @@
 // Request bodies for the cycle endpoints (zod). Shared by the route handlers and their tests.
 import { z } from "zod";
 
-const id = z.string().regex(/^[\w-]{1,64}$/);
+export const id = z.string().regex(/^[\w-]{1,64}$/);
 
 /** A calendar date as YYYY-MM-DD that really exists (no 2026-02-30), in the years 2000–2100. */
 export const dateString = z
@@ -14,8 +14,8 @@ export const dateString = z
 
 // No control characters (they would also make the JSON bodies grow 6 bytes per character, which
 // the size bounds below rely on not happening). Multi-line fields may keep tabs and line breaks.
-const oneLine = (s: string) => !/[\u0000-\u001f\u007f]/.test(s);
-const multiLine = (s: string) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
+export const oneLine = (s: string) => !/[\u0000-\u001f\u007f]/.test(s);
+export const multiLine = (s: string) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
 
 const info = {
   year: z.number().int().min(2000).max(2100),
