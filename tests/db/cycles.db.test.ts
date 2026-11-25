@@ -20,6 +20,7 @@ const created: string[] = [];
 let auditor: AuthUser;
 let otherAuditorId: string;
 let companyIds: Record<string, string>;
+let tempAuditorId: string; // test-owned, so deactivating it touches no seeded account
 
 const info = {
   year: 2099,
@@ -34,6 +35,14 @@ async function newCycle(title = info.title) {
   const { id } = await createCycle(auditor, { ...info, title });
   created.push(id);
   return id;
+}
+
+/** The service calls with the revision the wizard would have loaded just before saving. */
+async function saveColumns(id: string, input: ColumnInput[]) {
+  return replaceColumns(auditor, id, input, (await getCycle(id)).columnsRevision);
+}
+async function saveCompanies(id: string, input: { companyId: string; auditorId: string | null }[]) {
+  return replaceCompanies(auditor, id, input, (await getCycle(id)).companiesRevision);
 }
 
 async function statusOf(p: Promise<unknown>): Promise<number | null> {
@@ -70,6 +79,17 @@ beforeAll(async () => {
     companyId: null,
   };
   otherAuditorId = (await db.user.findUniqueOrThrow({ where: { email: "auditor2@max.test" } })).id;
+  const role = await db.role.findUniqueOrThrow({ where: { code: "group_auditor" } });
+  tempAuditorId = (
+    await db.user.create({
+      data: {
+        email: `temp-auditor-${Date.now()}@test.invalid`,
+        passwordHash: "!", // never matches a bcrypt hash: cannot sign in
+        fullName: "Түр аудитор",
+        roleId: role.id,
+      },
+    })
+  ).id;
   const companies = await db.company.findMany();
   companyIds = Object.fromEntries(companies.map((c) => [c.code, c.id]));
 });
@@ -80,6 +100,7 @@ afterAll(async () => {
     where: { entityId: { in: [...created, ...ccs.map((c) => c.id)] } },
   });
   await db.riskCycle.deleteMany({ where: { id: { in: created } } });
+  await db.user.deleteMany({ where: { id: tempAuditorId } });
   await db.$disconnect();
 });
 
@@ -129,7 +150,7 @@ describe("cycle service", () => {
       companyId: cc.companyId,
       auditorId: cc.companyId === companyIds.khan_altai ? otherAuditorId : cc.auditorId,
     }));
-    await replaceCompanies(auditor, first, assignments);
+    await saveCompanies(first, assignments);
     const second = await getCycle(await newCycle());
     expect(second.companies.find((cc) => cc.companyId === companyIds.khan_altai)!.auditorId).toBe(
       otherAuditorId,
@@ -146,7 +167,7 @@ describe("cycle service", () => {
       c.key === "description" ? { ...c, isEnabled: false } : c,
     );
     const isTop = cols.pop()!;
-    await replaceColumns(auditor, id, [
+    await saveColumns(id, [
       isTop,
       ...cols,
       {
@@ -173,7 +194,7 @@ describe("cycle service", () => {
       col.key === "risk" ? { ...col, isEnabled: false } : col,
     );
     try {
-      await replaceColumns(auditor, id, bad);
+      await saveColumns(id, bad);
       throw new Error("expected a 400");
     } catch (e) {
       expect((e as HttpError).status).toBe(400);
@@ -182,7 +203,7 @@ describe("cycle service", () => {
     expect((await getCycle(id)).columns.find((col) => col.key === "risk")!.isEnabled).toBe(true);
 
     // companies: two of them, one with another auditor
-    await replaceCompanies(auditor, id, [
+    await saveCompanies(id, [
       { companyId: companyIds.max_impex, auditorId: otherAuditorId },
       { companyId: companyIds.suu, auditorId: null },
     ]);
@@ -211,11 +232,9 @@ describe("cycle service", () => {
     );
 
     // frozen after publish
-    expect(await statusOf(replaceColumns(auditor, id, asInput(c.columns)))).toBe(409);
+    expect(await statusOf(saveColumns(id, asInput(c.columns)))).toBe(409);
     expect(
-      await statusOf(
-        replaceCompanies(auditor, id, [{ companyId: companyIds.max_impex, auditorId: null }]),
-      ),
+      await statusOf(saveCompanies(id, [{ companyId: companyIds.max_impex, auditorId: null }])),
     ).toBe(409);
     expect(await statusOf(updateCycleInfo(auditor, id, { title: "x" }))).toBe(409);
     expect(await statusOf(updateCycleInfo(auditor, id, { startDate: "2099-01-02" }))).toBe(409);
@@ -223,7 +242,7 @@ describe("cycle service", () => {
     expect(await statusOf(publishCycle(auditor, id))).toBe(409);
     // ...but due date, note and auditors stay editable
     await updateCycleInfo(auditor, id, { dueDate: "2099-03-01", note: "Сунгасан" });
-    await replaceCompanies(auditor, id, [
+    await saveCompanies(id, [
       { companyId: companyIds.suu, auditorId: auditor.id },
       { companyId: companyIds.max_impex, auditorId: auditor.id },
     ]);
@@ -242,8 +261,7 @@ describe("cycle service", () => {
     expect(await statusOf(updateCycleInfo(auditor, id, { note: "x" }))).toBe(409);
     expect(
       await statusOf(
-        replaceCompanies(
-          auditor,
+        saveCompanies(
           id,
           c.companies.map((cc) => ({ companyId: cc.companyId, auditorId: null })),
         ),
@@ -254,7 +272,7 @@ describe("cycle service", () => {
 
   it("refuses to publish without companies and lists the reason", async () => {
     const id = await newCycle();
-    await replaceCompanies(auditor, id, []);
+    await saveCompanies(id, []);
     try {
       await publishCycle(auditor, id);
       throw new Error("expected a 400");
@@ -268,41 +286,69 @@ describe("cycle service", () => {
   it("rejects unknown companies and auditors, and risk managers as auditors", async () => {
     const id = await newCycle();
     const rm = await db.user.findUniqueOrThrow({ where: { email: "rm.max_impex@max.test" } });
+    expect(await statusOf(saveCompanies(id, [{ companyId: "nope", auditorId: null }]))).toBe(400);
     expect(
-      await statusOf(replaceCompanies(auditor, id, [{ companyId: "nope", auditorId: null }])),
-    ).toBe(400);
-    expect(
-      await statusOf(
-        replaceCompanies(auditor, id, [{ companyId: companyIds.suu, auditorId: rm.id }]),
-      ),
+      await statusOf(saveCompanies(id, [{ companyId: companyIds.suu, auditorId: rm.id }])),
     ).toBe(400);
   });
 
   it("keeps an assignment whose auditor was deactivated, but refuses a new one", async () => {
     const id = await newCycle();
-    await replaceCompanies(auditor, id, [
-      { companyId: companyIds.suu, auditorId: otherAuditorId },
+    await saveCompanies(id, [
+      { companyId: companyIds.suu, auditorId: tempAuditorId },
       { companyId: companyIds.max_impex, auditorId: null },
     ]);
-    await db.user.update({ where: { id: otherAuditorId }, data: { isActive: false } });
+    await db.user.update({ where: { id: tempAuditorId }, data: { isActive: false } });
+    const suu = (await getCycle(id)).companies.find((cc) => cc.companyId === companyIds.suu)!;
+    expect(suu.inactiveAuditorName).toBe("Түр аудитор"); // shown as such in the wizard
     try {
       // re-saving the tab unchanged still works
-      await replaceCompanies(auditor, id, [
-        { companyId: companyIds.suu, auditorId: otherAuditorId },
+      await saveCompanies(id, [
+        { companyId: companyIds.suu, auditorId: tempAuditorId },
         { companyId: companyIds.max_impex, auditorId: auditor.id },
       ]);
       // assigning the inactive auditor to another company does not
       expect(
         await statusOf(
-          replaceCompanies(auditor, id, [
-            { companyId: companyIds.suu, auditorId: otherAuditorId },
-            { companyId: companyIds.max_impex, auditorId: otherAuditorId },
+          saveCompanies(id, [
+            { companyId: companyIds.suu, auditorId: tempAuditorId },
+            { companyId: companyIds.max_impex, auditorId: tempAuditorId },
           ]),
         ),
       ).toBe(400);
     } finally {
-      await db.user.update({ where: { id: otherAuditorId }, data: { isActive: true } });
+      await db.user.update({ where: { id: tempAuditorId }, data: { isActive: true } });
     }
+  });
+
+  it("refuses a tab save made from data that changed meanwhile (409)", async () => {
+    const id = await newCycle();
+    const before = await getCycle(id);
+    // another auditor saves the companies tab first
+    await saveCompanies(
+      id,
+      before.companies.map((cc) => ({ companyId: cc.companyId, auditorId: null })),
+    );
+    expect(
+      await statusOf(
+        replaceCompanies(
+          auditor,
+          id,
+          before.companies.map((cc) => ({ companyId: cc.companyId, auditorId: cc.auditorId })),
+          before.companiesRevision,
+        ),
+      ),
+    ).toBe(409);
+    // the same for columns
+    await saveColumns(
+      id,
+      asInput(before.columns).map((c) =>
+        c.key === "description" ? { ...c, isEnabled: false } : c,
+      ),
+    );
+    expect(
+      await statusOf(replaceColumns(auditor, id, asInput(before.columns), before.columnsRevision)),
+    ).toBe(409);
   });
 
   it("deletes a draft with its columns and company rows", async () => {
@@ -318,7 +364,7 @@ describe("cycle service", () => {
     const id = await newCycle();
     const results = await Promise.allSettled([
       publishCycle(auditor, id),
-      replaceCompanies(auditor, id, [{ companyId: companyIds.suu, auditorId: null }]),
+      saveCompanies(id, [{ companyId: companyIds.suu, auditorId: null }]),
     ]);
     const c = await getCycle(id);
     expect(c.status).toBe("open");

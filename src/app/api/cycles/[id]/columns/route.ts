@@ -9,8 +9,8 @@ export function PUT(req: Request, ctx: RouteContext<"/api/cycles/[id]/columns">)
   return handle(async () => {
     const user = await requireRole("group_auditor");
     const id = parseId((await ctx.params).id);
-    const { columns } = await readJson(req, columnsSchema, 128 * 1024);
-    await replaceColumns(user, id, columns);
+    const { columns, revision } = await readJson(req, columnsSchema, 128 * 1024);
+    await replaceColumns(user, id, columns, revision);
     return NextResponse.json({ cycle: await getCycle(id) });
   });
 }

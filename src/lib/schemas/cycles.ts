@@ -37,7 +37,10 @@ const option = z.strictObject({
   label: z.string().trim().min(1).max(200).refine(noNul),
 });
 
+const revision = z.string().max(64);
+
 export const columnsSchema = z.strictObject({
+  revision,
   columns: z
     .array(
       z.strictObject({
@@ -55,5 +58,6 @@ export const columnsSchema = z.strictObject({
 });
 
 export const companiesSchema = z.strictObject({
+  revision,
   companies: z.array(z.strictObject({ companyId: id, auditorId: id.nullable() })).max(200),
 });

@@ -55,7 +55,15 @@ export function CompaniesEditor({
       .map((cc) => ({ id: cc.companyId, name: cc.companyName })),
   ];
   const statusByCompany = new Map(cycle.companies.map((cc) => [cc.companyId, cc.status]));
+  // Assigned auditors who have since been deactivated stay selectable as they are, marked inactive.
+  const inactiveAuditors = new Map(
+    cycle.companies
+      .filter((cc) => cc.auditorId && cc.inactiveAuditorName)
+      .map((cc) => [cc.auditorId!, cc.inactiveAuditorName!]),
+  );
   const [sel, setSelState] = useState<Selection>(() => toSelection(cycle, rows));
+  // The revision this selection was loaded from; the server refuses a save over newer changes.
+  const [revision, setRevision] = useState(cycle.companiesRevision);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -83,6 +91,7 @@ export function CompaniesEditor({
     setPending(true);
     setError(null);
     const body = {
+      revision,
       companies: rows
         .filter((r) => selOf(r.id).included)
         .map((r) => ({ companyId: r.id, auditorId: selOf(r.id).auditorId })),
@@ -97,6 +106,7 @@ export function CompaniesEditor({
       return;
     }
     setSelState(toSelection(res.data.cycle, rows));
+    setRevision(res.data.cycle.companiesRevision);
     setSaved(true);
     setDirty(false);
     onDirtyChange(false);
@@ -172,6 +182,11 @@ export function CompaniesEditor({
                           {a.fullName}
                         </option>
                       ))}
+                      {s.auditorId && inactiveAuditors.has(s.auditorId) && (
+                        <option value={s.auditorId}>
+                          {inactiveAuditors.get(s.auditorId)} ({t.inactive})
+                        </option>
+                      )}
                     </select>
                   </td>
                   <td className="px-3 py-2">

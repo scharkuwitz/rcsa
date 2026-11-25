@@ -81,6 +81,8 @@ export function ColumnsEditor({
 }) {
   const editable = cycle.status === "draft";
   const [rows, setRowsState] = useState<Row[]>(() => toRows(cycle.columns));
+  // The revision these rows were loaded from; the server refuses a save over newer changes.
+  const [revision, setRevision] = useState(cycle.columnsRevision);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -138,7 +140,7 @@ export function ColumnsEditor({
     setError(null);
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycle.id}/columns`, {
       method: "PUT",
-      body: { columns: rows.map(toInput) },
+      body: { columns: rows.map(toInput), revision },
     });
     setPending(false);
     if (!res.ok) {
@@ -146,6 +148,7 @@ export function ColumnsEditor({
       return;
     }
     setRowsState(toRows(res.data.cycle.columns));
+    setRevision(res.data.cycle.columnsRevision);
     setSaved(true);
     setDirty(false);
     onDirtyChange(false);

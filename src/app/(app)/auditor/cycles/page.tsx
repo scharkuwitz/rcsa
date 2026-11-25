@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { StatusChip } from "@/components/status-chip";
 import { formatDateTime } from "@/lib/format";
 import { mn } from "@/lib/i18n/mn";
@@ -18,6 +19,7 @@ export default async function CyclesPage() {
 
   return (
     <div className="flex flex-col gap-4">
+      <RefreshOnReturn />
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">{mn.cycles.title}</h1>
         <Link

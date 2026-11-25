@@ -67,9 +67,14 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await page.getByLabel("Он", { exact: true }).fill("2099");
   await page.getByLabel("Нэр").fill(title);
   await page.getByLabel("ТОП эрсдэлийн доод тоо").fill("4");
-  await page.getByRole("button", { name: "Үүсгэх" }).click();
-  await expect(page).toHaveURL(/\/auditor\/cycles\/(?!new$)[\w-]+$/);
-  created.add(new URL(page.url()).pathname.split("/").pop()!);
+  const [createRes] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/api/cycles") && r.request().method() === "POST"),
+    page.getByRole("button", { name: "Үүсгэх" }).click(),
+  ]);
+  expect(createRes.status()).toBe(201);
+  const id = (await createRes.json()).id as string;
+  created.add(id); // recorded before anything else can fail
+  await expect(page).toHaveURL(new RegExp(`/auditor/cycles/${id}$`));
   await expect(page.getByTestId("cycle-status")).toHaveText("Ноорог");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
 
@@ -109,8 +114,14 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await expect(columnsPanel.getByText("Цикл нийтлэгдсэн тул")).toBeVisible();
   await expect(columnsPanel.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
 
-  // The list shows it open with two new companies
-  await page.getByRole("link", { name: "Циклүүд рүү буцах" }).click();
+  // Back: the create form is blank again (no accidental second create)...
+  await page.goBack();
+  await expect(page).toHaveURL(/\/auditor\/cycles\/new$/);
+  await expect(page.locator('input[name="title"]:visible')).not.toHaveValue(title);
+  await expect(page.getByRole("button", { name: "Үүсгэх" })).toBeEnabled();
+  // ...and Back again restores the list, refreshed: the cycle shows as open with two new companies
+  await page.goBack();
+  await expect(page).toHaveURL(/\/auditor\/cycles$/);
   const row = page.getByTestId("cycle-list").getByRole("row").filter({ hasText: title });
   await expect(row.locator("[data-status=open]").first()).toHaveText("Нээлттэй");
   await expect(row).toContainText("Шинэ2");
@@ -120,7 +131,10 @@ test("publish refuses a draft without companies and lists the reason", async ({ 
   await uiLogin(page, AUDITOR);
   await expect(page).toHaveURL(/\/auditor$/);
   const id = await apiCreate(page.request, `E2E хоосон ${Date.now()}`);
-  const res = await page.request.put(`/api/cycles/${id}/companies`, { data: { companies: [] } });
+  const { cycle } = await (await page.request.get(`/api/cycles/${id}`)).json();
+  const res = await page.request.put(`/api/cycles/${id}/companies`, {
+    data: { companies: [], revision: cycle.companiesRevision },
+  });
   expect(res.status()).toBe(200);
   await page.goto(`/auditor/cycles/${id}`);
   await page.getByRole("button", { name: "Нийтлэх" }).click();
@@ -171,9 +185,13 @@ test("after publish the columns, companies and fixed fields answer 409", async (
     expect(res.status()).toBe(409);
     expect(((await res.json()) as { message: string }).message).toBeTruthy();
   };
-  await conflict(request.put(`/api/cycles/${id}/columns`, { data: { columns } }));
+  const colRev = cycle.columnsRevision;
+  const coRev = cycle.companiesRevision;
+  await conflict(request.put(`/api/cycles/${id}/columns`, { data: { columns, revision: colRev } }));
   await conflict(
-    request.put(`/api/cycles/${id}/companies`, { data: { companies: companies.slice(1) } }),
+    request.put(`/api/cycles/${id}/companies`, {
+      data: { companies: companies.slice(1), revision: coRev },
+    }),
   );
   await conflict(request.patch(`/api/cycles/${id}`, { data: { title: "x" } }));
   await conflict(request.patch(`/api/cycles/${id}`, { data: { topMin: 9 } }));
@@ -188,12 +206,21 @@ test("after publish the columns, companies and fixed fields answer 409", async (
   ).toBe(200);
   const swapped = companies.map((c: { companyId: string }) => ({ ...c, auditorId: null }));
   expect(
-    (await request.put(`/api/cycles/${id}/companies`, { data: { companies: swapped } })).status(),
+    (
+      await request.put(`/api/cycles/${id}/companies`, {
+        data: { companies: swapped, revision: coRev },
+      })
+    ).status(),
   ).toBe(200);
 
   expect((await request.post(`/api/cycles/${id}/close`)).status()).toBe(200);
   await conflict(request.patch(`/api/cycles/${id}`, { data: { note: "x" } }));
-  await conflict(request.put(`/api/cycles/${id}/companies`, { data: { companies } }));
+  const latest = (await (await request.get(`/api/cycles/${id}`)).json()).cycle;
+  await conflict(
+    request.put(`/api/cycles/${id}/companies`, {
+      data: { companies, revision: latest.companiesRevision },
+    }),
+  );
   await conflict(request.post(`/api/cycles/${id}/close`));
   const after = (await (await request.get(`/api/cycles/${id}`)).json()).cycle;
   expect(after.status).toBe("closed");

@@ -9,8 +9,8 @@ export function PUT(req: Request, ctx: RouteContext<"/api/cycles/[id]/companies"
   return handle(async () => {
     const user = await requireRole("group_auditor");
     const id = parseId((await ctx.params).id);
-    const { companies } = await readJson(req, companiesSchema, 64 * 1024);
-    await replaceCompanies(user, id, companies);
+    const { companies, revision } = await readJson(req, companiesSchema, 64 * 1024);
+    await replaceCompanies(user, id, companies, revision);
     return NextResponse.json({ cycle: await getCycle(id) });
   });
 }

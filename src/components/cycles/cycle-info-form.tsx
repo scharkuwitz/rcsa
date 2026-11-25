@@ -93,6 +93,9 @@ export function CycleInfoForm({
     if (mode === "create") {
       const res = await api<{ id: string }>("/api/cycles", { method: "POST", body: toBody(draft) });
       if (res.ok) {
+        // Next keeps this page mounted for Back: leave a blank form there, not the submitted one
+        // (which could be created a second time). `pending` stays set until the page is hidden.
+        setDraft(toDraft(initial));
         router.push(`/auditor/cycles/${res.data.id}`);
         return;
       }

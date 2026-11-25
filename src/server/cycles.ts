@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { mn } from "@/lib/i18n/mn";
@@ -55,6 +56,32 @@ function toColumnSpec(c: {
     options: Array.isArray(c.options) ? (c.options as unknown as ColumnOption[]) : null,
     help: c.help,
   };
+}
+
+/**
+ * Revisions let a tab save prove it was edited from the current data: the client sends back the
+ * revision it loaded, and a save over changes made meanwhile (by another auditor) is a 409.
+ */
+function revisionOf(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("base64url").slice(0, 22);
+}
+
+/** Of the columns in display order. */
+function columnsRevision(columns: readonly ColumnSpec[]): string {
+  return revisionOf(
+    columns.map((c) => [c.key, c.label, c.dataType, c.isEnabled, c.isRequired, c.options, c.help]),
+  );
+}
+
+/** Of the company set and its auditors. */
+function companiesRevision(rows: readonly { companyId: string; auditorId: string | null }[]) {
+  return revisionOf(rows.map((r) => `${r.companyId}:${r.auditorId ?? ""}`).sort());
+}
+
+function assertRevision(expected: string, actual: string) {
+  if (expected !== actual) {
+    throw new HttpError(409, "Stale revision", mn.cycles.validation.staleEdit);
+  }
 }
 
 const notFound = () => new HttpError(404, "Cycle not found", mn.errors.notFound);
@@ -142,11 +169,15 @@ export interface CycleDetail {
   closedAt: string | null;
   createdAt: string;
   columns: (ColumnSpec & { id: string; order: number })[];
+  columnsRevision: string;
+  companiesRevision: string;
   companies: {
     id: string;
     companyId: string;
     companyName: string;
     auditorId: string | null;
+    /** Set when the assigned auditor has since been deactivated (the assignment is kept). */
+    inactiveAuditorName: string | null;
     status: string;
     openedAt: string | null;
   }[];
@@ -158,10 +189,14 @@ export async function getCycle(id: string): Promise<CycleDetail> {
     include: {
       refVersion: { select: { id: true, name: true } },
       columns: { orderBy: { order: "asc" } },
-      companies: { include: { company: true }, orderBy: { company: { order: "asc" } } },
+      companies: {
+        include: { company: true, auditor: { select: { fullName: true, isActive: true } } },
+        orderBy: { company: { order: "asc" } },
+      },
     },
   });
   if (!c) throw notFound();
+  const columns = c.columns.map(toColumnSpec);
   return {
     id: c.id,
     year: c.year,
@@ -175,12 +210,15 @@ export async function getCycle(id: string): Promise<CycleDetail> {
     sentAt: c.sentAt?.toISOString() ?? null,
     closedAt: c.closedAt?.toISOString() ?? null,
     createdAt: c.createdAt.toISOString(),
-    columns: c.columns.map((col) => ({ id: col.id, order: col.order, ...toColumnSpec(col) })),
+    columns: c.columns.map((col, i) => ({ id: col.id, order: col.order, ...columns[i] })),
+    columnsRevision: columnsRevision(columns),
+    companiesRevision: companiesRevision(c.companies),
     companies: c.companies.map((cc) => ({
       id: cc.id,
       companyId: cc.companyId,
       companyName: cc.company.name,
       auditorId: cc.auditorId,
+      inactiveAuditorName: cc.auditor && !cc.auditor.isActive ? cc.auditor.fullName : null,
       status: cc.status,
       openedAt: cc.openedAt?.toISOString() ?? null,
     })),
@@ -343,10 +381,14 @@ export async function replaceColumns(
   user: AuthUser,
   id: string,
   input: ColumnInput[],
+  revision: string,
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     assertDraft(await lockCycle(tx, id));
-    const existing = (await tx.cycleColumn.findMany({ where: { cycleId: id } })).map(toColumnSpec);
+    const existing = (
+      await tx.cycleColumn.findMany({ where: { cycleId: id }, orderBy: { order: "asc" } })
+    ).map(toColumnSpec);
+    assertRevision(revision, columnsRevision(existing));
     const system = existing.filter((c) => c.isSystem);
     const merged = mergeColumns(input, system);
     const errors = validateColumns(merged, system);
@@ -387,6 +429,7 @@ export async function replaceCompanies(
   user: AuthUser,
   id: string,
   input: CompanyAssignment[],
+  revision: string,
 ): Promise<void> {
   const v = mn.cycles.validation;
   const ids = input.map((c) => c.companyId);
@@ -401,6 +444,7 @@ export async function replaceCompanies(
       current.map((c) => c.companyId),
       ids,
     );
+    assertRevision(revision, companiesRevision(current));
     const currentIds = new Set(current.map((c) => c.companyId));
     const added = ids.filter((cid) => !currentIds.has(cid));
     if (added.length) {
