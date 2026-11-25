@@ -64,6 +64,11 @@ export function ConfirmDialog({
     if (!d) return;
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
+    // Next may hide this page without unmounting it (Back/Forward): a modal left open would keep
+    // the next page inert, so close it whenever the effect is cleaned up.
+    return () => {
+      if (d.open) d.close();
+    };
   }, [open]);
   return (
     <dialog

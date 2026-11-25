@@ -367,24 +367,34 @@ describe("suggested auditors for a new cycle", () => {
 });
 
 describe("request size bounds", () => {
-  it("the largest column list the schema accepts fits the 1 MiB body cap", () => {
-    const long = (n: number) => "Ө".repeat(n); // 2 bytes in UTF-8, like all Cyrillic
+  it("the largest column list the schema accepts fits the 2 MiB body cap", () => {
+    // Mongolian script takes 3 bytes in UTF-8, the most any UTF-16 code unit can take.
+    const wide = (n: number) => "ᠮ".repeat(n);
     const body = {
       revision: "r".repeat(64),
       columns: Array.from({ length: 60 }, (_, i) => ({
-        key: `custom_${"x".repeat(43)}${String(i).padStart(7, "0")}`.slice(0, 60),
-        label: long(200),
+        key: `custom_${String(i).padStart(53, "x")}`,
+        label: wide(200),
         dataType: "select",
         isRequired: false,
         isEnabled: true,
         options: Array.from({ length: 50 }, (_, j) => ({
-          code: `${j}`.padStart(50, "o"),
-          label: long(100),
+          code: wide(18) + String(j).padStart(2, "0"),
+          label: wide(100),
         })),
-        help: long(1000),
+        help: wide(1000),
       })),
     };
     expect(columnsSchema.safeParse(body).success).toBe(true);
-    expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(1024 * 1024);
+    expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(2 * 1024 * 1024);
+  });
+
+  it("refuses control characters (they would inflate the JSON); notes keep line breaks", () => {
+    const col = { key: "custom_a", dataType: "text", isRequired: false, isEnabled: true };
+    const ok = (c: object) => columnsSchema.safeParse({ revision: "r", columns: [c] }).success;
+    expect(ok({ ...col, label: "Нэр" })).toBe(true);
+    expect(ok({ ...col, label: "a\u0001b" })).toBe(false);
+    expect(ok({ ...col, label: "a\nb" })).toBe(false);
+    expect(ok({ ...col, label: "Нэр", help: "мөр 1\nмөр 2" })).toBe(true);
   });
 });

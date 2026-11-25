@@ -158,14 +158,15 @@ export interface CycleListItem {
 }
 
 export async function listCycles(): Promise<CycleListItem[]> {
-  const [cycles, counts] = await Promise.all([
-    db.riskCycle.findMany({ orderBy: [{ year: "desc" }, { createdAt: "desc" }] }),
-    db.cycleCompany.groupBy({ by: ["cycleId", "status"], _count: { _all: true } }),
-  ]);
+  // One query, so a cycle's status and its companies' statuses come from the same snapshot.
+  const cycles = await db.riskCycle.findMany({
+    orderBy: [{ year: "desc" }, { createdAt: "desc" }],
+    include: { companies: { select: { status: true } } },
+  });
   return cycles.map((c) => {
     const companiesByStatus: Record<string, number> = {};
-    for (const row of counts) {
-      if (row.cycleId === c.id) companiesByStatus[row.status] = row._count._all;
+    for (const { status } of c.companies) {
+      companiesByStatus[status] = (companiesByStatus[status] ?? 0) + 1;
     }
     return {
       id: c.id,

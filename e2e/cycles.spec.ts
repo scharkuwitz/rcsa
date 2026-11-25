@@ -145,6 +145,26 @@ test("publish refuses a draft without companies and lists the reason", async ({ 
   await expect(page.getByTestId("cycle-status")).toHaveText("Ноорог");
 });
 
+test("returning to a wizard with Back shows a publish made elsewhere", async ({ page }) => {
+  await uiLogin(page, AUDITOR);
+  await expect(page).toHaveURL(/\/auditor$/);
+  const id = await apiCreate(page.request, `E2E буцах ${Date.now()}`);
+  await page.goto(`/auditor/cycles/${id}`);
+  await expect(page.getByTestId("cycle-status")).toHaveText("Ноорог");
+  await page.getByRole("link", { name: "Циклүүд рүү буцах" }).click();
+  await expect(page).toHaveURL(/\/auditor\/cycles$/);
+  // another auditor's browser publishes it meanwhile
+  const { cycle } = await (await page.request.get(`/api/cycles/${id}`)).json();
+  const pub = await page.request.post(`/api/cycles/${id}/publish`, {
+    data: { revision: cycle.revision },
+  });
+  expect(pub.status()).toBe(200);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/auditor/cycles/${id}$`));
+  await expect(page.getByTestId("cycle-status")).toHaveText("Нээлттэй");
+  await expect(page.getByRole("button", { name: "Нийтлэх" })).toHaveCount(0);
+});
+
 test("the auditor deletes a draft from the wizard", async ({ page }) => {
   await uiLogin(page, AUDITOR);
   await expect(page).toHaveURL(/\/auditor$/);

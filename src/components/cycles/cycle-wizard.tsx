@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { mn } from "@/lib/i18n/mn";
@@ -11,7 +11,14 @@ import { StatusChip, type LookupView } from "../status-chip";
 import { CompaniesEditor, type AuditorOption, type CompanyOption } from "./companies-editor";
 import { ColumnsEditor } from "./columns-editor";
 import { CycleInfoForm } from "./cycle-info-form";
-import { ConfirmDialog, ErrorBox, dangerButton, primaryButton, secondaryButton } from "./ui";
+import {
+  ConfirmDialog,
+  ErrorBox,
+  Notice,
+  dangerButton,
+  primaryButton,
+  secondaryButton,
+} from "./ui";
 
 const TABS = ["info", "columns", "companies"] as const;
 type Tab = (typeof TABS)[number];
@@ -46,6 +53,7 @@ export function CycleWizard({
   const [saving, setSaving] = useState(false);
   const busy = pending || saving;
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const t = mn.cycles;
 
   // Per tab: unsaved edits, the cycle revision its displayed data was loaded from, and a mount key
@@ -101,6 +109,42 @@ export function CycleWizard({
     setLoaded({ ...loadedRef.current, [from]: c.revision });
     reload(TABS.filter((k) => k !== from && !dirtyRef.current[k]));
   }
+
+  /**
+   * Takes in a cycle snapshot loaded from elsewhere (returning to this page). A status change
+   * (published or closed meanwhile) reloads every tab and drops unsaved edits, which no longer
+   * apply; otherwise clean tabs reload and tabs with unsaved edits keep them.
+   */
+  function adopt(c: CycleDetail) {
+    const prev = cycleRef.current;
+    if (c.revision === prev.revision && c.status === prev.status) return;
+    cycleRef.current = c;
+    setCycle(c);
+    if (c.status !== prev.status) {
+      setDirty(clean);
+      setNotice(t.changedElsewhere);
+      reload(TABS);
+    } else {
+      reload(TABS.filter((k) => !dirtyRef.current[k]));
+    }
+  }
+
+  // Next keeps this page mounted but hidden after navigating away and shows it again on Back.
+  // Hiding runs the cleanup and showing re-runs the effect: reload the cycle each time it returns.
+  const wasHidden = useRef(false);
+  useEffect(() => {
+    if (wasHidden.current) {
+      void api<{ cycle: CycleDetail }>(`/api/cycles/${initial.id}`).then((res) => {
+        if (res.ok) adopt(res.data.cycle);
+        else if (res.status === 404) router.replace("/auditor/cycles"); // deleted meanwhile
+      });
+    }
+    return () => {
+      wasHidden.current = true;
+    };
+    // Runs on show/hide only; adopt reads the latest values through refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function run(action: Action) {
     setPending(true);
@@ -202,6 +246,7 @@ export function CycleWizard({
         </p>
       )}
       <ErrorBox error={error} />
+      {notice && <Notice>{notice}</Notice>}
 
       <div role="tablist" className="flex gap-1 border-b border-neutral-200">
         {TABS.map((k) => (

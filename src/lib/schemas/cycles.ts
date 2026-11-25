@@ -12,11 +12,14 @@ export const dateString = z
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
   }, "Invalid date");
 
-const noNul = (s: string) => !s.includes("\0");
+// No control characters (they would also make the JSON bodies grow 6 bytes per character, which
+// the size bounds below rely on not happening). Multi-line fields may keep tabs and line breaks.
+const oneLine = (s: string) => !/[\u0000-\u001f\u007f]/.test(s);
+const multiLine = (s: string) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
 
 const info = {
   year: z.number().int().min(2000).max(2100),
-  title: z.string().trim().min(1).max(200).refine(noNul),
+  title: z.string().trim().min(1).max(200).refine(oneLine),
   startDate: dateString,
   dueDate: dateString,
   topMin: z.number().int().min(0).max(100),
@@ -24,7 +27,7 @@ const info = {
   note: z
     .string()
     .max(2000)
-    .refine(noNul)
+    .refine(multiLine)
     .nullable()
     .transform((s) => (s?.trim() ? s.trim() : null)),
 };
@@ -44,24 +47,25 @@ export const updateCycleSchema = z
 export const publishSchema = z.strictObject({ revision });
 
 const option = z.strictObject({
-  code: z.string().trim().min(1).max(50).refine(noNul),
-  label: z.string().trim().min(1).max(100).refine(noNul),
+  code: z.string().trim().min(1).max(20).refine(oneLine),
+  label: z.string().trim().min(1).max(100).refine(oneLine),
 });
 
-// Size bounds: the largest list these allow stays under the columns route's 1 MiB body cap.
+// Size bounds: with at most 3 UTF-8 bytes per character, the largest list these allow stays under
+// the columns route's 2 MiB body cap (tests/cycle-rules.test.ts builds it).
 
 export const columnsSchema = z.strictObject({
   revision,
   columns: z
     .array(
       z.strictObject({
-        key: z.string().max(60).refine(noNul),
-        label: z.string().max(200).refine(noNul),
+        key: z.string().max(60).refine(oneLine),
+        label: z.string().max(200).refine(oneLine),
         dataType: z.string().max(20),
         isRequired: z.boolean(),
         isEnabled: z.boolean(),
         options: z.array(option).max(50).nullable().optional(),
-        help: z.string().max(1000).refine(noNul).nullable().optional(),
+        help: z.string().max(1000).refine(multiLine).nullable().optional(),
       }),
     )
     .min(1)
