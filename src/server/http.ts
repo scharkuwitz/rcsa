@@ -3,7 +3,12 @@ import { NextResponse } from "next/server";
 import { mn } from "@/lib/i18n/mn";
 import { HttpError } from "./guards";
 
-const MESSAGES = { 401: mn.errors.unauthorized, 403: mn.errors.forbidden, 404: mn.errors.notFound };
+const MESSAGES = {
+  400: mn.login.invalidInput,
+  401: mn.errors.unauthorized,
+  403: mn.errors.forbidden,
+  404: mn.errors.notFound,
+};
 
 /** Wraps a route handler body: HttpError becomes its status, anything else a logged 500. */
 export async function handle(fn: () => Promise<Response>): Promise<Response> {

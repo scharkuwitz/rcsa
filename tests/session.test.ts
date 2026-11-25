@@ -73,6 +73,12 @@ describe("session token", () => {
     process.env.JWT_SECRET = SECRET;
   });
 
+  it("refuses the .env.example placeholder secret", async () => {
+    process.env.JWT_SECRET = "change-me-to-a-long-random-string";
+    await expect(signSession(claims)).rejects.toThrow(/placeholder/);
+    process.env.JWT_SECRET = SECRET;
+  });
+
   it("maps roles to home pages", () => {
     expect(homePathFor("group_auditor")).toBe("/auditor");
     expect(homePathFor("risk_manager")).toBe("/company");

@@ -4,7 +4,7 @@ import type { RoleCode } from "@/lib/session";
 
 export class HttpError extends Error {
   constructor(
-    public readonly status: 401 | 403 | 404,
+    public readonly status: 400 | 401 | 403 | 404,
     message: string,
   ) {
     super(message);

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { SignJWT } from "jose";
 import {
   expect,
   request as pwRequest,
@@ -12,6 +13,8 @@ const password = process.env.SEED_PASSWORD!;
 const AUDITOR = "auditor1@max.test";
 const MANAGER = "rm.max_impex@max.test";
 const BASE = "http://localhost:3000";
+const uniqueIp = () =>
+  `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
 
 async function uiLogin(page: Page, email: string, pass = password) {
   await page.goto("/login");
@@ -60,14 +63,22 @@ test("a signed-in user visiting /login or / is sent home", async ({ page }) => {
 });
 
 test("a wrong password shows a Mongolian error and stays on /login", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": uniqueIp() });
   await uiLogin(page, AUDITOR, "wrong-password");
   await expect(page.locator("form [role=alert]")).toHaveText("И-мэйл эсвэл нууц үг буруу байна");
   await expect(page).toHaveURL(/\/login$/);
 });
 
 test("an unknown email gets the same error as a wrong password", async ({ request }) => {
-  const a = await request.post("/api/auth/login", { data: { email: "nobody@max.test", password } });
-  const b = await request.post("/api/auth/login", { data: { email: AUDITOR, password: "nope" } });
+  const headers = { "x-forwarded-for": uniqueIp() };
+  const a = await request.post("/api/auth/login", {
+    data: { email: "nobody@max.test", password },
+    headers,
+  });
+  const b = await request.post("/api/auth/login", {
+    data: { email: AUDITOR, password: "nope" },
+    headers,
+  });
   expect(a.status()).toBe(401);
   expect(b.status()).toBe(401);
   expect(await a.json()).toEqual(await b.json());
@@ -146,4 +157,64 @@ test("an auditor can read any company; an unknown id is 404", async ({ request }
   }[];
   expect((await request.get(`/api/companies/${companies[3].id}`)).status()).toBe(200);
   expect((await request.get("/api/companies/does-not-exist")).status()).toBe(404);
+});
+
+test("login refuses a form-encoded (cross-site style) POST and a foreign Origin", async ({
+  request,
+}) => {
+  const form = await request.post("/api/auth/login", {
+    form: { email: AUDITOR, password },
+  });
+  expect(form.status()).toBe(400);
+  expect(form.headers()["set-cookie"]).toBeUndefined();
+
+  const foreign = await request.post("/api/auth/login", {
+    data: { email: AUDITOR, password },
+    headers: { origin: "https://evil.example" },
+  });
+  expect(foreign.status()).toBe(403);
+  expect(foreign.headers()["set-cookie"]).toBeUndefined();
+});
+
+test("a password longer than 72 bytes is rejected, not truncated", async ({ request }) => {
+  const res = await request.post("/api/auth/login", {
+    data: { email: AUDITOR, password: password.padEnd(80, "x") },
+  });
+  expect(res.status()).toBe(400);
+});
+
+test("repeated wrong passwords are throttled with 429, other accounts are unaffected", async ({
+  request,
+}) => {
+  const headers = { "x-forwarded-for": uniqueIp() };
+  const attempt = (email: string, pass: string) =>
+    request.post("/api/auth/login", { data: { email, password: pass }, headers });
+  for (let i = 0; i < 10; i++) expect((await attempt(AUDITOR, "bad")).status()).toBe(401);
+  const blocked = await attempt(AUDITOR, password);
+  expect(blocked.status()).toBe(429);
+  expect(Number(blocked.headers()["retry-after"])).toBeGreaterThan(0);
+  expect((await attempt("auditor2@max.test", password)).status()).toBe(200);
+});
+
+test("the login form posts, so credentials never fall back into the URL", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.locator("form")).toHaveAttribute("method", "post");
+});
+
+test("a valid token for a user that no longer exists lands on /login without a redirect loop", async ({
+  page,
+  context,
+}) => {
+  const token = await new SignJWT({ role: "group_auditor", companyId: null })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject("deleted-user-id")
+    .setExpirationTime("1h")
+    .sign(new TextEncoder().encode(process.env.JWT_SECRET!));
+  await context.addCookies([{ name: "rcsa_session", value: token, url: BASE }]);
+  await page.goto("/auditor");
+  await expect(page).toHaveURL(/\/login\?expired=1$/);
+  await expect(page.getByRole("button", { name: "Нэвтрэх" })).toBeVisible();
+  // The stale cookie is dropped, so a normal visit to /login stays on /login.
+  await page.goto("/login");
+  await expect(page).toHaveURL(/\/login$/);
 });

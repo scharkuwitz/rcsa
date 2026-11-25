@@ -1,24 +1,29 @@
-// Redirects only (Next 16 "proxy", formerly middleware). Real authorization lives in
-// src/server/auth.ts and the route handlers.
+// Redirects only (Next 16 "proxy", formerly middleware). It trusts the JWT alone, so it only
+// handles the signed-out case. Which role may open which area is decided against the current
+// database user in AppShell, and API authorization lives in src/server/auth.ts.
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, homePathFor, verifySession } from "@/lib/session";
 
 export async function proxy(req: NextRequest) {
-  const { pathname } = req.nextUrl;
+  const { pathname, searchParams } = req.nextUrl;
   const claims = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   const go = (path: string) => NextResponse.redirect(new URL(path, req.url));
 
   if (!claims) {
-    // Drop a stale cookie so the browser stops sending it.
     const res = pathname === "/login" ? NextResponse.next() : go("/login");
+    // Drop a stale cookie so the browser stops sending it.
     if (req.cookies.has(SESSION_COOKIE)) res.cookies.delete(SESSION_COOKIE);
     return res;
   }
 
-  const home = homePathFor(claims.role);
-  if (pathname === "/" || pathname === "/login") return go(home);
-  if (pathname.startsWith("/auditor") && claims.role !== "group_auditor") return go(home);
-  if (pathname.startsWith("/company") && claims.role !== "risk_manager") return go(home);
+  // AppShell sends users whose account was deactivated or deleted to /login?expired=1. Let them
+  // through (and drop the cookie) instead of bouncing them back to a dashboard they cannot use.
+  if (pathname === "/login" && searchParams.has("expired")) {
+    const res = NextResponse.next();
+    res.cookies.delete(SESSION_COOKIE);
+    return res;
+  }
+  if (pathname === "/" || pathname === "/login") return go(homePathFor(claims.role));
   return NextResponse.next();
 }
 

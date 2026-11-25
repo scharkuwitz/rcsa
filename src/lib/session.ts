@@ -16,8 +16,10 @@ const ROLES: readonly string[] = ["group_auditor", "risk_manager"];
 
 function secretKey(): Uint8Array {
   const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error("JWT_SECRET must be set and at least 32 characters long");
+  if (!secret || secret.length < 32 || secret.startsWith("change-me")) {
+    throw new Error(
+      "JWT_SECRET must be set to a random string of at least 32 characters (not the .env.example placeholder)",
+    );
   }
   return new TextEncoder().encode(secret);
 }

@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 
-export default function AppLayout({ children }: LayoutProps<"/">) {
+export default function CompanyLayout({ children }: LayoutProps<"/company">) {
   return (
     <Suspense fallback={null}>
-      <AppShell>{children}</AppShell>
+      <AppShell role="risk_manager">{children}</AppShell>
     </Suspense>
   );
 }
