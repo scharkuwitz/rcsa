@@ -6,7 +6,7 @@ import type { ColumnSpec } from "@/server/cycleRules";
 import type { RefData, RegisterItem } from "@/server/cycleCompanies";
 import { SYSTEM_FIELDS, missingColumns, valueOf, type ItemValues } from "@/server/registerRules";
 import type { LookupView } from "../status-chip";
-import { dangerButton, inputClass } from "../cycles/ui";
+import { dangerButton, inputClass, secondaryButton } from "../cycles/ui";
 import { GradeChip, RiskMatrix } from "./grade";
 
 const SECTIONS = ["definition", "assessment", "response", "custom"] as const;
@@ -30,6 +30,7 @@ export function ItemDrawer({
   sections,
   readOnly,
   saveLabel,
+  problem,
   onChange,
   onClose,
   onDelete,
@@ -40,6 +41,8 @@ export function ItemDrawer({
   sections: Record<string, LookupView>;
   readOnly: boolean;
   saveLabel: React.ReactNode;
+  /** A failed save or a conflict, repeated here because the drawer may cover the page's banners. */
+  problem: { message: string; details: string[]; reload: boolean } | null;
   onChange: (change: ItemChange) => void;
   onClose: () => void;
   onDelete?: () => void;
@@ -72,6 +75,30 @@ export function ItemDrawer({
         </div>
       </div>
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
+        {problem && (
+          <div
+            role="alert"
+            className="flex flex-col gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          >
+            <p>{problem.message}</p>
+            {problem.details.length > 0 && (
+              <ul className="list-disc pl-5">
+                {problem.details.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            )}
+            {problem.reload && (
+              <button
+                type="button"
+                className={`${secondaryButton} w-fit`}
+                onClick={() => window.location.reload()}
+              >
+                {mn.register.reload}
+              </button>
+            )}
+          </div>
+        )}
         {SECTIONS.map((section) => {
           const cols = columns.filter((c) => c.section === section);
           if (!cols.length) return null;

@@ -187,8 +187,15 @@ function RegisterView({
     router.refresh();
   }
 
-  const saveLabel =
-    activeSaves > 0 ? mn.register.saving : savedAt ? mn.register.savedAt(hm(savedAt)) : "";
+  // A failed or refused save must never leave the last "saved" time on screen.
+  const saveFailed = stale !== null || (error !== null && autosave.hasUnsaved());
+  const saveLabel = saveFailed
+    ? mn.register.saveFailed
+    : activeSaves > 0
+      ? mn.register.saving
+      : savedAt
+        ? mn.register.savedAt(hm(savedAt))
+        : "";
   const t = mn.register.table;
 
   return (
@@ -407,6 +414,13 @@ function RegisterView({
           sections={sections}
           readOnly={!editable}
           saveLabel={mode === "company" ? saveLabel : ""}
+          problem={
+            stale
+              ? { message: stale, details: [], reload: true }
+              : error
+                ? { ...error, reload: false }
+                : null
+          }
           onChange={(c) => change(selected.id, c)}
           onClose={() => {
             void autosave.flush(selected.id);

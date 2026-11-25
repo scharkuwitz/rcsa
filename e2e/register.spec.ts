@@ -220,11 +220,11 @@ test("an edit made elsewhere stops autosave with a reload prompt", async ({ page
     ).status(),
   ).toBe(200);
   await drawer.getByLabel("Хариуцагч").fill("Би дахин");
-  await expect(
-    page.getByRole("alert").filter({ hasText: "өөр хэрэглэгч өөрчилсөн" }),
-  ).toBeVisible();
+  // the drawer itself says the save failed and offers the reload (it may cover the page banner)
+  await expect(drawer.getByRole("alert")).toContainText("өөр хэрэглэгч өөрчилсөн");
+  await expect(drawer.getByRole("status")).toHaveText("Хадгалж чадсангүй");
   await expect(drawer.getByLabel("Хариуцагч")).toHaveJSProperty("readOnly", true);
-  await page.getByRole("button", { name: "Дахин ачаалах" }).click();
+  await drawer.getByRole("button", { name: "Дахин ачаалах" }).click();
   await page
     .locator('[data-item="1"]')
     .getByRole("button", { name: "№1 эрсдэл", exact: true })
