@@ -263,3 +263,36 @@ test("a valid token for a user that no longer exists lands on /login without a r
   await page.goto("/login");
   await expect(page).toHaveURL(/\/login\?expired=1$/);
 });
+
+test("a chunked body without Content-Length is cut off with 413 and the server keeps working", async ({
+  request,
+}) => {
+  const big = "x".repeat(2000);
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const enc = new TextEncoder();
+      controller.enqueue(enc.encode('{"email":"a@b.c","password":"'));
+      for (let i = 0; i < 20; i++) controller.enqueue(enc.encode(big));
+      controller.enqueue(enc.encode('"}'));
+      controller.close();
+    },
+  });
+  const res = await fetch(`${BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    // @ts-expect-error Node's fetch needs duplex for streamed bodies
+    duplex: "half",
+  });
+  expect(res.status).toBe(413);
+  expect((await request.get("/api/health")).status()).toBe(200);
+});
+
+test("an email with a NUL character or spaces is a 400, not a server error", async ({
+  request,
+}) => {
+  for (const email of ["a\u0000b@max.test", "a b@max.test", "no-at-sign", "a@b@c"]) {
+    const res = await request.post("/api/auth/login", { data: { email, password } });
+    expect(res.status(), email).toBe(400);
+  }
+});

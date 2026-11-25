@@ -10,7 +10,11 @@ import { ipLimiter, loginLimiter } from "@/server/rateLimit";
 
 // bcrypt ignores everything after 72 bytes, so longer passwords are rejected, not truncated.
 const body = z.object({
-  email: z.string().min(1).max(254),
+  // No whitespace, NUL or second @: NUL would make PostgreSQL fail with a 500.
+  email: z
+    .string()
+    .max(254)
+    .regex(/^[^\s\0@]+@[^\s\0@]+$/),
   password: z
     .string()
     .min(1)
@@ -20,15 +24,15 @@ const body = z.object({
 const MAX_BODY_BYTES = 4096;
 
 /**
- * Throttle keys. Per email always (10 failures in 15 minutes: a deliberate trade-off, an attacker
- * can briefly lock one account but cannot guess its password). Behind a reverse proxy that
- * appends the real client address to X-Forwarded-For, set TRUST_PROXY=1 to also budget attempts
- * per client IP across emails.
+ * Throttle keys. The account bucket is always per normalized email (10 failures in 15 minutes: a
+ * deliberate trade-off, an attacker can briefly lock one account but cannot guess its password).
+ * Behind a reverse proxy that appends the real client address to X-Forwarded-For, set
+ * TRUST_PROXY=1 to also budget attempts per client IP across emails.
  */
 function throttleKeys(req: Request, email: string): { account: string; ip: string | null } {
   if (process.env.TRUST_PROXY !== "1") return { account: email, ip: null };
   const ip = req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
-  return { account: `${ip}|${email}`, ip: `ip:${ip}` };
+  return { account: email, ip: `ip:${ip}` };
 }
 
 /** Login CSRF guard: only same-origin JSON requests may start a session. */
@@ -44,6 +48,7 @@ async function readSmallJson(req: Request): Promise<unknown> {
     throw new HttpError(413, "Body too large");
   }
   // Count bytes as they arrive, so a body without Content-Length cannot be buffered whole.
+  // On overflow we just stop reading (no cancel), so the 413 can still be sent on the socket.
   const chunks: Uint8Array[] = [];
   let size = 0;
   const reader = req.body?.getReader();
@@ -52,7 +57,6 @@ async function readSmallJson(req: Request): Promise<unknown> {
     if (done) break;
     size += value.byteLength;
     if (size > MAX_BODY_BYTES) {
-      await reader.cancel();
       throw new HttpError(413, "Body too large");
     }
     chunks.push(value);
@@ -97,6 +101,7 @@ export function POST(req: Request) {
       );
     }
     loginLimiter.reset(key);
+    if (ipKey) ipLimiter.release(ipKey); // a good login must not eat the shared-gateway budget
 
     const token = await signSession({
       userId: user.id,

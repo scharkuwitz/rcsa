@@ -4,6 +4,8 @@ export interface RateLimiter {
   /** Seconds until a retry is allowed, or 0 when the key is not blocked. */
   retryAfter(key: string): number;
   fail(key: string): void;
+  /** Gives back the most recent failure (used when a reserved attempt turned out fine). */
+  release(key: string): void;
   reset(key: string): void;
 }
 
@@ -43,6 +45,12 @@ export function createRateLimiter(
       list.push(now());
       hits.set(key, list);
       if (hits.size > maxKeys) evict();
+    },
+    release(key) {
+      const list = recent(key);
+      list.pop();
+      if (list.length) hits.set(key, list);
+      else hits.delete(key);
     },
     reset(key) {
       hits.delete(key);

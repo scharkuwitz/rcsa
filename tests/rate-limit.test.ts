@@ -54,4 +54,16 @@ describe("createRateLimiter", () => {
     for (let i = 0; i < 4; i++) limiter.fail("f");
     expect(limiter.retryAfter("f")).toBeGreaterThan(0);
   });
+
+  it("release gives back one reserved attempt", () => {
+    const { limiter } = setup(2);
+    limiter.fail("k");
+    limiter.fail("k");
+    expect(limiter.retryAfter("k")).toBeGreaterThan(0);
+    limiter.release("k");
+    expect(limiter.retryAfter("k")).toBe(0);
+    limiter.release("k");
+    limiter.release("k"); // releasing an empty bucket is harmless
+    expect(limiter.retryAfter("k")).toBe(0);
+  });
 });
