@@ -62,6 +62,11 @@ export class ItemAutosave {
     for (const i of items) this.base.set(i.id, i.updatedAt);
   }
 
+  /** Whether any change is still waiting, being sent, or was kept after a failed save. */
+  hasUnsaved(): boolean {
+    return this.pending.size > 0 || this.inflight.size > 0;
+  }
+
   track(item: RegisterItem) {
     this.base.set(item.id, item.updatedAt);
   }

@@ -348,6 +348,7 @@ describe("autosave", () => {
     respond(ok("t2"));
     await a.flushAll();
     expect(saved).toHaveLength(2);
+    expect(a.hasUnsaved()).toBe(false);
   });
 
   it("stops saving after a 409 and keeps a failed change for the next try", async () => {
@@ -357,6 +358,8 @@ describe("autosave", () => {
     respond({ ok: false, status: 0, message: "net", details: [] });
     await p;
     expect(errors).toHaveLength(1);
+    // the failed change still counts as unsaved, so submit must not go ahead
+    expect(a.hasUnsaved()).toBe(true);
     a.change("i1", { cause: "c" });
     const q = a.flush("i1");
     expect(calls[1].change).toEqual({ risk: "a", cause: "c" });

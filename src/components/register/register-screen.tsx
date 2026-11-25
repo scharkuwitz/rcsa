@@ -106,6 +106,16 @@ function RegisterView({
   );
   // Leaving the page (or Next hiding it) sends whatever is still waiting for the debounce.
   useEffect(() => () => void autosave.flushAll(), [autosave]);
+  // Closing or reloading the tab cannot wait for a save: ask the browser to warn instead.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!autosave.hasUnsaved()) return;
+      void autosave.flushAll();
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [autosave]);
 
   const readOnly = !initial.writable || status === "sent" || stale !== null;
   const editable = mode === "company" && !readOnly;
@@ -159,9 +169,11 @@ function RegisterView({
     setBusy(true);
     setError(null);
     await autosave.flushAll();
-    if (autosave.stale) {
+    // Never submit over an edit that did not reach the server: submitting locks the register.
+    if (autosave.stale || autosave.hasUnsaved()) {
       setBusy(false);
       setConfirm(null);
+      if (!autosave.stale) setError({ message: mn.register.unsavedSubmit, details: [] });
       return;
     }
     const res = await api<{ register: RegisterData }>(`/api/cycle-companies/${initial.id}/submit`, {
