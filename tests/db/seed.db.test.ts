@@ -90,6 +90,11 @@ describe("seed (needs the dev database, run `npm run db:reset` first)", () => {
     expect(a.passwordHash).not.toContain(process.env.SEED_PASSWORD!);
   });
 
+  it("refuses the placeholder and over-long seed passwords", async () => {
+    await expect(seed(prisma, "change-me")).rejects.toThrow(/placeholder/);
+    await expect(seed(prisma, "x".repeat(73))).rejects.toThrow(/72 bytes/);
+  });
+
   it("marks v1 as the current reference version", async () => {
     const v = await prisma.refVersion.findUniqueOrThrow({ where: { name: "v1" } });
     expect(v.isCurrent).toBe(true);
