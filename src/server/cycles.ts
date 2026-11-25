@@ -221,21 +221,37 @@ export interface CycleDetail {
 }
 
 export async function getCycle(id: string): Promise<CycleDetail> {
-  // Prisma loads the relations in separate statements: repeatable read keeps them on one snapshot,
-  // so a publish in between cannot pair a draft cycle with open company rows.
+  // Repeatable read keeps every statement on one snapshot, so a publish in between cannot pair a
+  // draft cycle with open company rows. A transaction is one connection: the statements run one
+  // after another, since Prisma would send sibling relations of one `include` in parallel (#4).
   const c = await db.$transaction(
-    (tx) =>
-      tx.riskCycle.findUnique({
+    async (tx) => {
+      const cycle = await tx.riskCycle.findUnique({
         where: { id },
-        include: {
-          refVersion: { select: { id: true, name: true } },
-          columns: { orderBy: { order: "asc" } },
-          companies: {
-            include: { company: true, auditor: { select: { fullName: true, isActive: true } } },
-            orderBy: { company: { order: "asc" } },
-          },
-        },
-      }),
+        include: { refVersion: { select: { id: true, name: true } } },
+      });
+      if (!cycle) return null;
+      const columns = await tx.cycleColumn.findMany({
+        where: { cycleId: id },
+        orderBy: { order: "asc" },
+      });
+      const rows = await tx.cycleCompany.findMany({
+        where: { cycleId: id },
+        include: { company: true },
+        orderBy: { company: { order: "asc" } },
+      });
+      const auditorIds = [...new Set(rows.flatMap((r) => (r.auditorId ? [r.auditorId] : [])))];
+      const auditors = await tx.user.findMany({
+        where: { id: { in: auditorIds } },
+        select: { id: true, fullName: true, isActive: true },
+      });
+      const byId = new Map(auditors.map((a) => [a.id, a]));
+      const companies = rows.map((r) => ({
+        ...r,
+        auditor: r.auditorId ? (byId.get(r.auditorId) ?? null) : null,
+      }));
+      return { ...cycle, columns, companies };
+    },
     { isolationLevel: "RepeatableRead" },
   );
   if (!c) throw notFound();
@@ -300,15 +316,19 @@ export async function getLookups(kind: string) {
 
 /** Suggested auditors for a new cycle's companies (see suggestAuditors). */
 async function defaultAuditors(tx: Tx): Promise<{ companyId: string; auditorId: string | null }[]> {
-  const [companies, auditors, recent] = await Promise.all([
-    tx.company.findMany({ where: { isActive: true }, orderBy: { order: "asc" } }),
-    tx.user.findMany({ where: { isActive: true, role: { code: "group_auditor" } } }),
-    tx.cycleCompany.findMany({
-      where: { auditorId: { not: null } },
-      orderBy: [{ cycle: { createdAt: "desc" } }, { cycleId: "desc" }],
-      select: { companyId: true, auditorId: true },
-    }),
-  ]);
+  // One after another: a transaction is a single connection, which cannot run queries in parallel (#4).
+  const companies = await tx.company.findMany({
+    where: { isActive: true },
+    orderBy: { order: "asc" },
+  });
+  const auditors = await tx.user.findMany({
+    where: { isActive: true, role: { code: "group_auditor" } },
+  });
+  const recent = await tx.cycleCompany.findMany({
+    where: { auditorId: { not: null } },
+    orderBy: [{ cycle: { createdAt: "desc" } }, { cycleId: "desc" }],
+    select: { companyId: true, auditorId: true },
+  });
   return suggestAuditors(companies, auditors, recent, defaultAuditorEmailByCompany);
 }
 
@@ -554,10 +574,13 @@ export async function deleteCycle(user: AuthUser, id: string): Promise<void> {
 export async function publishCycle(user: AuthUser, id: string, revision: string): Promise<void> {
   await db.$transaction(async (tx) => {
     const status = await lockCycle(tx, id);
-    const cycle = await tx.riskCycle.findUniqueOrThrow({
-      where: { id },
-      include: { columns: { orderBy: { order: "asc" } }, companies: true },
-    });
+    // Separate statements, one after another: sibling relations of one `include` would be sent in
+    // parallel on the transaction's single connection (#4).
+    const cycle = {
+      ...(await tx.riskCycle.findUniqueOrThrow({ where: { id } })),
+      columns: await tx.cycleColumn.findMany({ where: { cycleId: id }, orderBy: { order: "asc" } }),
+      companies: await tx.cycleCompany.findMany({ where: { cycleId: id } }),
+    };
     // The confirmation was given for what the auditor saw: refuse if it changed meanwhile.
     if (status === "draft") {
       assertRevision(

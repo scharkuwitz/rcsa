@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import type { ColumnInput } from "@/server/cycleRules";
 import {
@@ -14,6 +14,7 @@ import {
   updateCycleInfo,
 } from "@/server/cycles";
 import { HttpError, type AuthUser } from "@/server/guards";
+import { overlaps, unwatchOverlappingQueries, watchOverlappingQueries } from "./pg-overlap";
 
 // Runs the cycle service against the dev DB (seeded). Every cycle it creates is removed afterwards.
 const created: string[] = [];
@@ -74,6 +75,7 @@ const asInput = (cols: Awaited<ReturnType<typeof getCycle>>["columns"]): ColumnI
   }));
 
 beforeAll(async () => {
+  watchOverlappingQueries();
   const a = await db.user.findUniqueOrThrow({
     where: { email: "auditor1@max.test" },
     include: { role: true },
@@ -101,7 +103,14 @@ beforeAll(async () => {
   companyIds = Object.fromEntries(companies.map((c) => [c.code, c.id]));
 });
 
+// No query may start on a connection that is still running another one (issue #4).
+afterEach(() => {
+  const seen = overlaps.splice(0);
+  expect(seen, "queries sent in parallel on one connection").toEqual([]);
+});
+
 afterAll(async () => {
+  unwatchOverlappingQueries();
   const ccs = await db.cycleCompany.findMany({ where: { cycleId: { in: created } } });
   await db.auditLog.deleteMany({
     where: { entityId: { in: [...created, ...ccs.map((c) => c.id)] } },
