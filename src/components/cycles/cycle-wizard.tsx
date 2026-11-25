@@ -109,15 +109,21 @@ export function CycleWizard({
   // A tab save answers with the whole cycle, which may include other auditors' changes. The saving
   // tab already shows its saved state; the others reload unless they hold unsaved edits.
   function onSaved(from: Tab, c: CycleDetail) {
+    epoch.current += 1; // a refresh still in flight read older data
+    setError(null);
+    if (c.status !== cycleRef.current.status) {
+      adopt(c); // published or closed elsewhere: every tab reloads, as on return
+      return;
+    }
     cycleRef.current = c;
     setCycle(c);
-    setError(null);
     setLoaded({ ...loadedRef.current, [from]: c.revision });
     reload(TABS.filter((k) => k !== from && !dirtyRef.current[k]));
   }
 
   /**
-   * Takes in a cycle snapshot loaded from elsewhere (returning to this page). A status change
+   * Takes in a cycle snapshot loaded from elsewhere (returning to this page, or a save response
+   * that shows the cycle was published or closed meanwhile). A status change
    * (published or closed meanwhile) reloads every tab and drops unsaved edits, which no longer
    * apply; otherwise clean tabs reload and tabs with unsaved edits keep them.
    */
@@ -157,6 +163,7 @@ export function CycleWizard({
     }
     return () => {
       wasHidden.current = true;
+      epoch.current += 1; // a refresh still in flight belongs to the previous visit
     };
     // Runs on show/hide only; adopt reads the latest values through refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -178,6 +185,7 @@ export function CycleWizard({
       // Publish names the configuration the auditor confirmed (409 if it changed meanwhile).
       body: action === "publish" ? { revision: confirmRevision } : undefined,
     });
+    epoch.current += 1; // applied below: a refresh that started meanwhile read older data
     setPending(false);
     setConfirm(null);
     if (!res.ok) {

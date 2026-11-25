@@ -221,17 +221,23 @@ export interface CycleDetail {
 }
 
 export async function getCycle(id: string): Promise<CycleDetail> {
-  const c = await db.riskCycle.findUnique({
-    where: { id },
-    include: {
-      refVersion: { select: { id: true, name: true } },
-      columns: { orderBy: { order: "asc" } },
-      companies: {
-        include: { company: true, auditor: { select: { fullName: true, isActive: true } } },
-        orderBy: { company: { order: "asc" } },
-      },
-    },
-  });
+  // Prisma loads the relations in separate statements: repeatable read keeps them on one snapshot,
+  // so a publish in between cannot pair a draft cycle with open company rows.
+  const c = await db.$transaction(
+    (tx) =>
+      tx.riskCycle.findUnique({
+        where: { id },
+        include: {
+          refVersion: { select: { id: true, name: true } },
+          columns: { orderBy: { order: "asc" } },
+          companies: {
+            include: { company: true, auditor: { select: { fullName: true, isActive: true } } },
+            orderBy: { company: { order: "asc" } },
+          },
+        },
+      }),
+    { isolationLevel: "RepeatableRead" },
+  );
   if (!c) throw notFound();
   const columns = c.columns.map(toColumnSpec);
   return {
