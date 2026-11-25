@@ -47,16 +47,22 @@ export function CycleWizard({
   const [confirm, setConfirm] = useState<Action | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
-  // Remounts the tabs after a lifecycle change, so they pick up the new status and data.
-  const [version, setVersion] = useState(0);
+  // Per-tab mount keys: bumping one remounts that tab from the latest `cycle`.
+  const [keys, setKeys] = useState<Record<Tab, number>>({ info: 0, columns: 0, companies: 0 });
   const anyDirty = Object.values(dirty).some(Boolean);
   const t = mn.cycles;
 
   const markDirty = (k: Tab) => (d: boolean) => setDirty((prev) => ({ ...prev, [k]: d }));
-  // A tab save answers with the whole cycle; only the header needs it (the tab keeps its own state).
-  const onSaved = (c: CycleDetail) => {
+  // A tab save answers with the whole cycle, which may include other auditors' changes. The saving
+  // tab keeps its own state; the other tabs are reloaded from it unless they hold unsaved edits.
+  const onSaved = (from: Tab) => (c: CycleDetail) => {
     setCycle(c);
     setError(null);
+    setKeys((prev) => {
+      const next = { ...prev };
+      for (const k of TABS) if (k !== from && !dirty[k]) next[k] += 1;
+      return next;
+    });
   };
 
   async function run(action: Action) {
@@ -66,6 +72,8 @@ export function CycleWizard({
       action === "delete" ? `/api/cycles/${cycle.id}` : `/api/cycles/${cycle.id}/${action}`;
     const res = await api<{ cycle: CycleDetail }>(url, {
       method: action === "delete" ? "DELETE" : "POST",
+      // Publish names the configuration the auditor confirmed (409 if it changed meanwhile).
+      body: action === "publish" ? { revision: cycle.revision } : undefined,
     });
     setPending(false);
     setConfirm(null);
@@ -79,7 +87,11 @@ export function CycleWizard({
     }
     setCycle(res.data.cycle);
     setDirty({ info: false, columns: false, companies: false });
-    setVersion((v) => v + 1);
+    setKeys((prev) => ({
+      info: prev.info + 1,
+      columns: prev.columns + 1,
+      companies: prev.companies + 1,
+    }));
   }
 
   const confirmText = {
@@ -180,15 +192,17 @@ export function CycleWizard({
       </div>
 
       {/* All panels stay mounted, so unsaved edits survive switching tabs. */}
-      <div key={version}>
+      <div>
         <section role="tabpanel" id="panel-info" aria-labelledby="tab-info" hidden={tab !== "info"}>
           <div className="max-w-2xl">
             <CycleInfoForm
+              key={keys.info}
               mode="edit"
               cycleId={cycle.id}
               status={cycle.status}
               initial={cycle}
-              onSaved={onSaved}
+              revision={cycle.infoRevision}
+              onSaved={onSaved("info")}
               onDirtyChange={markDirty("info")}
             />
           </div>
@@ -200,9 +214,10 @@ export function CycleWizard({
           hidden={tab !== "columns"}
         >
           <ColumnsEditor
+            key={keys.columns}
             cycle={cycle}
             sections={sections}
-            onSaved={onSaved}
+            onSaved={onSaved("columns")}
             onDirtyChange={markDirty("columns")}
           />
         </section>
@@ -213,11 +228,12 @@ export function CycleWizard({
           hidden={tab !== "companies"}
         >
           <CompaniesEditor
+            key={keys.companies}
             cycle={cycle}
             companies={companies}
             auditors={auditors}
             companyStatus={companyStatus}
-            onSaved={onSaved}
+            onSaved={onSaved("companies")}
             onDirtyChange={markDirty("companies")}
           />
         </section>

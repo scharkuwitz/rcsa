@@ -30,14 +30,23 @@ const info = {
 };
 
 export const createCycleSchema = z.strictObject(info);
-export const updateCycleSchema = z.strictObject(info).partial();
+const revision = z.string().max(64);
+
+/** Changed fields only, plus the info revision they were edited from. */
+export const updateCycleSchema = z
+  .strictObject({ ...info, revision })
+  .partial()
+  .required({
+    revision: true,
+  });
+
+/** Publish names the revision of the configuration the auditor confirmed. */
+export const publishSchema = z.strictObject({ revision });
 
 const option = z.strictObject({
   code: z.string().trim().min(1).max(50).refine(noNul),
   label: z.string().trim().min(1).max(200).refine(noNul),
 });
-
-const revision = z.string().max(64);
 
 export const columnsSchema = z.strictObject({
   revision,

@@ -167,7 +167,12 @@ test("after publish the columns, companies and fixed fields answer 409", async (
   await apiLogin(request, AUDITOR);
   const id = await apiCreate(request, `E2E freeze ${Date.now()}`);
   const { cycle } = await (await request.get(`/api/cycles/${id}`)).json();
-  expect((await request.post(`/api/cycles/${id}/publish`)).status()).toBe(200);
+  const infoRev = cycle.infoRevision;
+  expect(
+    (
+      await request.post(`/api/cycles/${id}/publish`, { data: { revision: cycle.revision } })
+    ).status(),
+  ).toBe(200);
 
   const columns = cycle.columns.map((c: Record<string, unknown>) => ({
     key: c.key,
@@ -193,15 +198,17 @@ test("after publish the columns, companies and fixed fields answer 409", async (
       data: { companies: companies.slice(1), revision: coRev },
     }),
   );
-  await conflict(request.patch(`/api/cycles/${id}`, { data: { title: "x" } }));
-  await conflict(request.patch(`/api/cycles/${id}`, { data: { topMin: 9 } }));
+  await conflict(request.patch(`/api/cycles/${id}`, { data: { title: "x", revision: infoRev } }));
+  await conflict(request.patch(`/api/cycles/${id}`, { data: { topMin: 9, revision: infoRev } }));
   await conflict(request.delete(`/api/cycles/${id}`));
-  await conflict(request.post(`/api/cycles/${id}/publish`));
+  await conflict(request.post(`/api/cycles/${id}/publish`, { data: { revision: cycle.revision } }));
 
   // still editable while open
   expect(
     (
-      await request.patch(`/api/cycles/${id}`, { data: { dueDate: "2099-03-01", note: "n" } })
+      await request.patch(`/api/cycles/${id}`, {
+        data: { dueDate: "2099-03-01", note: "n", revision: infoRev },
+      })
     ).status(),
   ).toBe(200);
   const swapped = companies.map((c: { companyId: string }) => ({ ...c, auditorId: null }));
@@ -214,7 +221,7 @@ test("after publish the columns, companies and fixed fields answer 409", async (
   ).toBe(200);
 
   expect((await request.post(`/api/cycles/${id}/close`)).status()).toBe(200);
-  await conflict(request.patch(`/api/cycles/${id}`, { data: { note: "x" } }));
+  await conflict(request.patch(`/api/cycles/${id}`, { data: { note: "x", revision: infoRev } }));
   const latest = (await (await request.get(`/api/cycles/${id}`)).json()).cycle;
   await conflict(
     request.put(`/api/cycles/${id}/companies`, {
@@ -268,7 +275,11 @@ test("cycle writes need same-origin JSON and valid input", async ({ request }) =
     ).status(),
   ).toBe(400);
   const id = await apiCreate(request, `E2E origin ${Date.now()}`);
-  expect((await request.post(`/api/cycles/${id}/publish`, { headers: evil })).status()).toBe(403);
+  expect(
+    (
+      await request.post(`/api/cycles/${id}/publish`, { data: { revision: "r" }, headers: evil })
+    ).status(),
+  ).toBe(403);
   expect((await request.delete(`/api/cycles/${id}`, { headers: evil })).status()).toBe(403);
   expect((await request.get("/api/cycles/bad%00id")).status()).toBe(404);
   expect((await request.get("/api/cycles/doesnotexist")).status()).toBe(404);

@@ -78,6 +78,33 @@ function companiesRevision(rows: readonly { companyId: string; auditorId: string
   return revisionOf(rows.map((r) => `${r.companyId}:${r.auditorId ?? ""}`).sort());
 }
 
+/** Of the basic info fields. */
+function infoRevision(c: {
+  year: number;
+  title: string;
+  startDate: Date;
+  dueDate: Date;
+  topMin: number;
+  note: string | null;
+}): string {
+  return revisionOf([
+    c.year,
+    c.title,
+    toDateString(c.startDate),
+    toDateString(c.dueDate),
+    c.topMin,
+    c.note,
+  ]);
+}
+
+function cycleRevision(
+  info: Parameters<typeof infoRevision>[0],
+  columns: readonly ColumnSpec[],
+  companies: readonly { companyId: string; auditorId: string | null }[],
+): string {
+  return revisionOf([infoRevision(info), columnsRevision(columns), companiesRevision(companies)]);
+}
+
 function assertRevision(expected: string, actual: string) {
   if (expected !== actual) {
     throw new HttpError(409, "Stale revision", mn.cycles.validation.staleEdit);
@@ -169,8 +196,11 @@ export interface CycleDetail {
   closedAt: string | null;
   createdAt: string;
   columns: (ColumnSpec & { id: string; order: number })[];
+  infoRevision: string;
   columnsRevision: string;
   companiesRevision: string;
+  /** Of everything publish freezes; publish must name the one the auditor confirmed. */
+  revision: string;
   companies: {
     id: string;
     companyId: string;
@@ -211,8 +241,10 @@ export async function getCycle(id: string): Promise<CycleDetail> {
     closedAt: c.closedAt?.toISOString() ?? null,
     createdAt: c.createdAt.toISOString(),
     columns: c.columns.map((col, i) => ({ id: col.id, order: col.order, ...columns[i] })),
+    infoRevision: infoRevision(c),
     columnsRevision: columnsRevision(columns),
     companiesRevision: companiesRevision(c.companies),
+    revision: cycleRevision(c, columns, c.companies),
     companies: c.companies.map((cc) => ({
       id: cc.id,
       companyId: cc.companyId,
@@ -334,10 +366,12 @@ export async function updateCycleInfo(
   user: AuthUser,
   id: string,
   patch: Partial<CycleInfoInput>,
+  revision: string,
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const status = await lockCycle(tx, id);
     const current = await tx.riskCycle.findUniqueOrThrow({ where: { id } });
+    if (status !== "closed") assertRevision(revision, infoRevision(current));
     const currentValues: Record<InfoField, unknown> = {
       year: current.year,
       title: current.title,
@@ -503,13 +537,20 @@ export async function deleteCycle(user: AuthUser, id: string): Promise<void> {
  * Publishes a draft: the cycle becomes open with sent_at, every company row becomes open with
  * opened_at, and the columns, reference version and company set are frozen from then on.
  */
-export async function publishCycle(user: AuthUser, id: string): Promise<void> {
+export async function publishCycle(user: AuthUser, id: string, revision: string): Promise<void> {
   await db.$transaction(async (tx) => {
     const status = await lockCycle(tx, id);
     const cycle = await tx.riskCycle.findUniqueOrThrow({
       where: { id },
       include: { columns: { orderBy: { order: "asc" } }, companies: true },
     });
+    // The confirmation was given for what the auditor saw: refuse if it changed meanwhile.
+    if (status === "draft") {
+      assertRevision(
+        revision,
+        cycleRevision(cycle, cycle.columns.map(toColumnSpec), cycle.companies),
+      );
+    }
     assertPublishable({
       status,
       startDate: cycle.startDate,

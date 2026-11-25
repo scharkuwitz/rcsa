@@ -19,7 +19,8 @@ export function PATCH(req: Request, ctx: Ctx) {
   return handle(async () => {
     const user = await requireRole("group_auditor");
     const id = parseId((await ctx.params).id);
-    await updateCycleInfo(user, id, await readJson(req, updateCycleSchema));
+    const { revision, ...patch } = await readJson(req, updateCycleSchema);
+    await updateCycleInfo(user, id, patch, revision);
     return NextResponse.json({ cycle: await getCycle(id) });
   });
 }

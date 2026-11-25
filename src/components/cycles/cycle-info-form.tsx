@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
 import type { CycleStatus, InfoField } from "@/server/cycleRules";
@@ -56,11 +56,14 @@ export function CycleInfoForm({
   initial,
   status = "draft",
   cycleId,
+  revision: initialRevision = "",
   onSaved,
   onDirtyChange,
 }: {
   mode: "create" | "edit";
   initial: CycleInfo;
+  /** Edit mode: the info revision `initial` was loaded at; a save over newer edits is a 409. */
+  revision?: string;
   status?: CycleStatus;
   cycleId?: string;
   onSaved?: (cycle: CycleDetail) => void;
@@ -72,10 +75,22 @@ export function CycleInfoForm({
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [pending, setPending] = useState(false);
   const [savedAt, setSavedAt] = useState(false);
-  // Next keeps a page it navigated away from mounted but hidden (and shows it again on Back).
-  // Hiding runs effect cleanups, so a create that navigated away leaves an idle form behind
-  // instead of one stuck on "saving".
-  useEffect(() => () => setPending(false), []);
+  const [revision, setRevision] = useState(initialRevision);
+  // Next keeps a page it navigated away from mounted but hidden (and shows it again on Back);
+  // hiding runs effect cleanups. After a create that finished and navigated away, the hidden form
+  // is unlocked for a later visit; a create still in flight keeps it locked until it settles.
+  const visible = useRef(false);
+  const createdAndLeft = useRef(false);
+  useEffect(() => {
+    visible.current = true;
+    return () => {
+      visible.current = false;
+      if (createdAndLeft.current) {
+        createdAndLeft.current = false;
+        setPending(false);
+      }
+    };
+  }, []);
   const editable = editableFields(mode === "create" ? "new" : status);
   const changed = (Object.keys(draft) as InfoField[]).filter((k) => draft[k] !== saved[k]);
 
@@ -93,10 +108,14 @@ export function CycleInfoForm({
     if (mode === "create") {
       const res = await api<{ id: string }>("/api/cycles", { method: "POST", body: toBody(draft) });
       if (res.ok) {
-        // Next keeps this page mounted for Back: leave a blank form there, not the submitted one
-        // (which could be created a second time). `pending` stays set until the page is hidden.
+        // Leave a blank form behind for Back, not the submitted one (it could be created twice).
         setDraft(toDraft(initial));
-        router.push(`/auditor/cycles/${res.data.id}`);
+        if (visible.current) {
+          createdAndLeft.current = true; // unlocked once this page is hidden
+          router.push(`/auditor/cycles/${res.data.id}`);
+        } else {
+          setPending(false); // the auditor already left: do not pull them to the new cycle
+        }
         return;
       }
       setError(res);
@@ -104,7 +123,7 @@ export function CycleInfoForm({
       return;
     }
     const body = toBody(draft);
-    const patch = Object.fromEntries(changed.map((k) => [k, body[k]]));
+    const patch = { ...Object.fromEntries(changed.map((k) => [k, body[k]])), revision };
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycleId}`, {
       method: "PATCH",
       body: patch,
@@ -115,6 +134,7 @@ export function CycleInfoForm({
       return;
     }
     const next = toDraft(res.data.cycle);
+    setRevision(res.data.cycle.infoRevision);
     setSaved(next);
     setDraft(next);
     setSavedAt(true);

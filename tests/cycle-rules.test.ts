@@ -318,7 +318,11 @@ describe("request schemas", () => {
   });
 
   it("a patch may carry any subset of the fields", () => {
-    expect(updateCycleSchema.parse({ note: "x" })).toEqual({ note: "x" });
+    expect(updateCycleSchema.parse({ note: "x", revision: "r" })).toEqual({
+      note: "x",
+      revision: "r",
+    });
+    expect(updateCycleSchema.safeParse({ note: "x" }).success).toBe(false); // revision required
     expect(updateCycleSchema.safeParse({ refVersionId: "x" }).success).toBe(false);
   });
 });

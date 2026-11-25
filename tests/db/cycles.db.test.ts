@@ -45,6 +45,13 @@ async function saveCompanies(id: string, input: { companyId: string; auditorId: 
   return replaceCompanies(auditor, id, input, (await getCycle(id)).companiesRevision);
 }
 
+async function saveInfo(id: string, patch: Parameters<typeof updateCycleInfo>[2]) {
+  return updateCycleInfo(auditor, id, patch, (await getCycle(id)).infoRevision);
+}
+async function publish(id: string) {
+  return publishCycle(auditor, id, (await getCycle(id)).revision);
+}
+
 async function statusOf(p: Promise<unknown>): Promise<number | null> {
   try {
     await p;
@@ -100,7 +107,8 @@ afterAll(async () => {
     where: { entityId: { in: [...created, ...ccs.map((c) => c.id)] } },
   });
   await db.riskCycle.deleteMany({ where: { id: { in: created } } });
-  await db.user.deleteMany({ where: { id: tempAuditorId } });
+  // Only a concrete id: an undefined filter would make Prisma delete every user.
+  if (tempAuditorId) await db.user.delete({ where: { id: tempAuditorId } });
   await db.$disconnect();
 });
 
@@ -159,8 +167,8 @@ describe("cycle service", () => {
 
   it("edits a draft fully and runs the whole publish → freeze → close path", async () => {
     const id = await newCycle();
-    await updateCycleInfo(auditor, id, { title: "Шинэ нэр", topMin: 4 });
-    expect(await statusOf(updateCycleInfo(auditor, id, { dueDate: "2098-12-31" }))).toBe(400);
+    await saveInfo(id, { title: "Шинэ нэр", topMin: 4 });
+    expect(await statusOf(saveInfo(id, { dueDate: "2098-12-31" }))).toBe(400);
 
     // columns: add a select custom column, disable one optional column, move is_top first
     const cols = asInput((await getCycle(id)).columns).map((c) =>
@@ -212,7 +220,7 @@ describe("cycle service", () => {
       [companyIds.max_impex, companyIds.suu].sort(),
     );
 
-    await publishCycle(auditor, id);
+    await publish(id);
     c = await getCycle(id);
     expect(c.status).toBe("open");
     expect(c.sentAt).not.toBeNull();
@@ -236,12 +244,12 @@ describe("cycle service", () => {
     expect(
       await statusOf(saveCompanies(id, [{ companyId: companyIds.max_impex, auditorId: null }])),
     ).toBe(409);
-    expect(await statusOf(updateCycleInfo(auditor, id, { title: "x" }))).toBe(409);
-    expect(await statusOf(updateCycleInfo(auditor, id, { startDate: "2099-01-02" }))).toBe(409);
+    expect(await statusOf(saveInfo(id, { title: "x" }))).toBe(409);
+    expect(await statusOf(saveInfo(id, { startDate: "2099-01-02" }))).toBe(409);
     expect(await statusOf(deleteCycle(auditor, id))).toBe(409);
-    expect(await statusOf(publishCycle(auditor, id))).toBe(409);
+    expect(await statusOf(publish(id))).toBe(409);
     // ...but due date, note and auditors stay editable
-    await updateCycleInfo(auditor, id, { dueDate: "2099-03-01", note: "Сунгасан" });
+    await saveInfo(id, { dueDate: "2099-03-01", note: "Сунгасан" });
     await saveCompanies(id, [
       { companyId: companyIds.suu, auditorId: auditor.id },
       { companyId: companyIds.max_impex, auditorId: auditor.id },
@@ -258,7 +266,7 @@ describe("cycle service", () => {
     expect(c.status).toBe("closed");
     expect(c.closedAt).not.toBeNull();
     expect(await statusOf(closeCycle(auditor, id))).toBe(409);
-    expect(await statusOf(updateCycleInfo(auditor, id, { note: "x" }))).toBe(409);
+    expect(await statusOf(saveInfo(id, { note: "x" }))).toBe(409);
     expect(
       await statusOf(
         saveCompanies(
@@ -274,7 +282,7 @@ describe("cycle service", () => {
     const id = await newCycle();
     await saveCompanies(id, []);
     try {
-      await publishCycle(auditor, id);
+      await publish(id);
       throw new Error("expected a 400");
     } catch (e) {
       expect((e as HttpError).status).toBe(400);
@@ -339,6 +347,13 @@ describe("cycle service", () => {
         ),
       ),
     ).toBe(409);
+    // the same for basic info and for publishing what was shown
+    await saveInfo(id, { title: "Өөр аудитор" });
+    expect(await statusOf(updateCycleInfo(auditor, id, { title: "Би" }, before.infoRevision))).toBe(
+      409,
+    );
+    expect(await statusOf(publishCycle(auditor, id, before.revision))).toBe(409);
+    expect((await getCycle(id)).status).toBe("draft");
     // the same for columns
     await saveColumns(
       id,
@@ -360,20 +375,32 @@ describe("cycle service", () => {
     expect(await statusOf(getCycle(id))).toBe(404);
   });
 
-  it("a company edit racing a publish never leaves a draft company in an open cycle", async () => {
+  it("a company edit racing a publish: exactly one wins, never a half-open cycle", async () => {
     const id = await newCycle();
-    const results = await Promise.allSettled([
-      publishCycle(auditor, id),
-      saveCompanies(id, [{ companyId: companyIds.suu, auditorId: null }]),
+    const before = await getCycle(id);
+    // Both start from the same loaded state, as two auditors' browsers would.
+    const [pub, edit] = await Promise.allSettled([
+      publishCycle(auditor, id, before.revision),
+      replaceCompanies(
+        auditor,
+        id,
+        [{ companyId: companyIds.suu, auditorId: null }],
+        before.companiesRevision,
+      ),
     ]);
     const c = await getCycle(id);
-    expect(c.status).toBe("open");
-    expect(c.companies.every((cc) => cc.status === "open")).toBe(true);
-    if (results[1].status === "rejected") {
-      expect((results[1].reason as HttpError).status).toBe(409);
+    expect([pub.status, edit.status].sort()).toEqual(["fulfilled", "rejected"]);
+    const loser = (pub.status === "rejected" ? pub : edit) as PromiseRejectedResult;
+    expect((loser.reason as HttpError).status).toBe(409);
+    if (pub.status === "fulfilled") {
+      expect(c.status).toBe("open");
       expect(c.companies).toHaveLength(17);
+      expect(c.companies.every((cc) => cc.status === "open")).toBe(true);
     } else {
+      // the edit won, so the publish that was confirmed for the old selection was refused
+      expect(c.status).toBe("draft");
       expect(c.companies).toHaveLength(1);
+      expect(c.companies[0].status).toBe("draft");
     }
   });
 });
