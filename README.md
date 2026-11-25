@@ -5,19 +5,46 @@ Risk and Control Self-Assessment system (Next.js + Prisma + PostgreSQL).
 ## Run locally
 
 ```bash
-cp .env.example .env
-docker compose up -d db
-npm install
-npm run dev
+cp .env.example .env        # set JWT_SECRET (32+ chars) and SEED_PASSWORD
+docker compose up -d db     # PostgreSQL 16 on localhost:5432
+npm install                 # also runs `prisma generate`
+npm run db:migrate          # create the tables
+npm run db:seed             # roles, lookups, reference data, 17 companies, 22 users
+npm run dev                 # http://localhost:3000
 ```
+
+Sign in with a seeded user and the `SEED_PASSWORD` from `.env`:
+
+- Auditors: `auditor1@max.test` … `auditor5@max.test`
+- Risk managers: `rm.<company code>@max.test` (for example `rm.max_impex@max.test`)
 
 Health check: `GET http://localhost:3000/api/health` → `{"ok":true,"db":true}`
 
-## Scripts
+## Commands
 
-`dev`, `build`, `lint`, `typecheck`, `test` (Vitest), `e2e` (Playwright), `format`, `db:migrate`, `db:seed`, `db:reset`.
+| Command                                           | What it does                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `npm run dev`                                     | Start the dev server on port 3000                                                          |
+| `npm run build`                                   | Production build                                                                           |
+| `npm start`                                       | Serve the production build                                                                 |
+| `npm run lint`                                    | ESLint                                                                                     |
+| `npm run typecheck`                               | Generate Next route types, then `tsc --noEmit`                                             |
+| `npm run format`                                  | Prettier, write changes (`format:check` only checks)                                       |
+| `npm test`                                        | Vitest unit tests, no database needed                                                      |
+| `npm run test:db`                                 | Vitest tests that need the dev database (seed counts, idempotency)                         |
+| `npm run e2e`                                     | Playwright tests; starts `npm run dev` itself and needs the seeded dev DB                  |
+| `npm run db:migrate`                              | Apply schema changes and create a new migration (`prisma migrate dev`)                     |
+| `npm run db:seed`                                 | Run the idempotent seed; existing users keep their password hash                           |
+| `npm run db:reset`                                | **Destructive:** drop the dev DB, re-apply all migrations and re-seed with `SEED_PASSWORD` |
+| `npm run db:generate`                             | Regenerate the Prisma client into `src/generated/prisma`                                   |
+| `docker compose up -d db` / `docker compose down` | Start / stop the local PostgreSQL (data stays in the `rcsa_pgdata` volume)                      |
+
+`db:reset` wipes all data, so use it on the local dev database only. If you change `SEED_PASSWORD` after the
+first seed, run `db:reset`: the seed only sets a password hash when it creates a user.
 
 ## Notes
 
 - `appendix/` holds real company risk data and is git-ignored.
-- Work happens on `milestone/mN-<slug>` branches merged into `main` through pull requests.
+- Work happens on `add-feature-*` branches merged into `main` through pull requests.
+- Next.js 16 uses `src/proxy.ts` (the renamed middleware) for redirects; real authorization is in
+  `src/server/auth.ts` and the route handlers.

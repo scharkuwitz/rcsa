@@ -1,0 +1,24 @@
+import "server-only";
+import { NextResponse } from "next/server";
+import { mn } from "@/lib/i18n/mn";
+import { HttpError } from "./guards";
+
+const MESSAGES = { 401: mn.errors.unauthorized, 403: mn.errors.forbidden, 404: mn.errors.notFound };
+
+/** Wraps a route handler body: HttpError becomes its status, anything else a logged 500. */
+export async function handle(fn: () => Promise<Response>): Promise<Response> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof HttpError) {
+      return NextResponse.json(
+        { error: e.message, message: MESSAGES[e.status] },
+        { status: e.status },
+      );
+    }
+    // Next's own control-flow errors (prerender bail-outs, redirects) carry a digest: rethrow them.
+    if (typeof e === "object" && e !== null && "digest" in e) throw e;
+    console.error(e);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
+  }
+}
