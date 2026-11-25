@@ -158,11 +158,16 @@ export interface CycleListItem {
 }
 
 export async function listCycles(): Promise<CycleListItem[]> {
-  // One query, so a cycle's status and its companies' statuses come from the same snapshot.
-  const cycles = await db.riskCycle.findMany({
-    orderBy: [{ year: "desc" }, { createdAt: "desc" }],
-    include: { companies: { select: { status: true } } },
-  });
+  // Prisma loads the companies in a second statement: a repeatable-read transaction makes both
+  // see the same snapshot, so a publish in between cannot mix old and new statuses.
+  const cycles = await db.$transaction(
+    (tx) =>
+      tx.riskCycle.findMany({
+        orderBy: [{ year: "desc" }, { createdAt: "desc" }],
+        include: { companies: { select: { status: true } } },
+      }),
+    { isolationLevel: "RepeatableRead" },
+  );
   return cycles.map((c) => {
     const companiesByStatus: Record<string, number> = {};
     for (const { status } of c.companies) {

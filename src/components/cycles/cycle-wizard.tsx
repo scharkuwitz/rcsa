@@ -54,6 +54,12 @@ export function CycleWizard({
   const busy = pending || saving;
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The revision the open publish confirmation was shown for; publish sends exactly this one.
+  const [confirmRevision, setConfirmRevision] = useState<string | null>(null);
+  // Bumped whenever a save or action starts, so a refresh that began before it is discarded.
+  const epoch = useRef(0);
+  // Access lost while the page was hidden: stop showing the cached cycle.
+  const [revoked, setRevoked] = useState(false);
   const t = mn.cycles;
 
   // Per tab: unsaved edits, the cycle revision its displayed data was loaded from, and a mount key
@@ -120,6 +126,9 @@ export function CycleWizard({
     if (c.revision === prev.revision && c.status === prev.status) return;
     cycleRef.current = c;
     setCycle(c);
+    // A publish confirmation was for the old data: withdraw it.
+    setConfirm(null);
+    setConfirmRevision(null);
     if (c.status !== prev.status) {
       setDirty(clean);
       setNotice(t.changedElsewhere);
@@ -134,9 +143,16 @@ export function CycleWizard({
   const wasHidden = useRef(false);
   useEffect(() => {
     if (wasHidden.current) {
+      const started = epoch.current;
       void api<{ cycle: CycleDetail }>(`/api/cycles/${initial.id}`).then((res) => {
+        if (epoch.current !== started) return; // a save or action since then has newer data
         if (res.ok) adopt(res.data.cycle);
-        else if (res.status === 404) router.replace("/auditor/cycles"); // deleted meanwhile
+        else if (res.status === 404)
+          router.replace("/auditor/cycles"); // deleted meanwhile
+        else if (res.status === 401 || res.status === 403) {
+          setRevoked(true); // hide the cached details, then let the page guard redirect
+          router.refresh();
+        }
       });
     }
     return () => {
@@ -146,7 +162,13 @@ export function CycleWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  function onPendingChange(p: boolean) {
+    if (p) epoch.current += 1;
+    setSaving(p);
+  }
+
   async function run(action: Action) {
+    epoch.current += 1;
     setPending(true);
     setError(null);
     const url =
@@ -154,7 +176,7 @@ export function CycleWizard({
     const res = await api<{ cycle: CycleDetail }>(url, {
       method: action === "delete" ? "DELETE" : "POST",
       // Publish names the configuration the auditor confirmed (409 if it changed meanwhile).
-      body: action === "publish" ? { revision: cycle.revision } : undefined,
+      body: action === "publish" ? { revision: confirmRevision } : undefined,
     });
     setPending(false);
     setConfirm(null);
@@ -182,6 +204,8 @@ export function CycleWizard({
     close: t.actions.close,
     delete: t.actions.delete,
   };
+
+  if (revoked) return null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -219,7 +243,10 @@ export function CycleWizard({
               <button
                 type="button"
                 className={primaryButton}
-                onClick={() => setConfirm("publish")}
+                onClick={() => {
+                  setConfirmRevision(cycle.revision);
+                  setConfirm("publish");
+                }}
                 disabled={busy || anyDirty || stale}
                 title={anyDirty ? mn.cycles.unsaved : undefined}
               >
@@ -284,7 +311,7 @@ export function CycleWizard({
               revision={cycle.infoRevision}
               onSaved={(c) => onSaved("info", c)}
               onDirtyChange={(d) => markDirty("info", d)}
-              onPendingChange={setSaving}
+              onPendingChange={onPendingChange}
             />
           </div>
         </section>
@@ -300,7 +327,7 @@ export function CycleWizard({
             sections={sections}
             onSaved={(c) => onSaved("columns", c)}
             onDirtyChange={(d) => markDirty("columns", d)}
-            onPendingChange={setSaving}
+            onPendingChange={onPendingChange}
           />
         </section>
         <section
@@ -317,7 +344,7 @@ export function CycleWizard({
             companyStatus={companyStatus}
             onSaved={(c) => onSaved("companies", c)}
             onDirtyChange={(d) => markDirty("companies", d)}
-            onPendingChange={setSaving}
+            onPendingChange={onPendingChange}
           />
         </section>
       </div>
