@@ -34,7 +34,7 @@ Health check: `GET http://localhost:3000/api/health` → `{"ok":true,"db":true}`
 | `npm run typecheck`                               | Generate Next route types, then `tsc --noEmit`                                             |
 | `npm run format`                                  | Prettier, write changes (`format:check` only checks)                                       |
 | `npm test`                                        | Vitest unit tests, no database needed                                                      |
-| `npm run test:db`                                 | Vitest tests that need the dev database (seed, cycle service); they remove their own data  |
+| `npm run test:db`                                 | Vitest tests that need the dev database (seed, cycles, registers); they remove their data  |
 | `npm run e2e`                                     | Playwright tests; starts `npm run dev` itself, needs the seeded dev DB, removes its cycles |
 | `npm run db:migrate`                              | Apply schema changes and create a new migration (`prisma migrate dev`)                     |
 | `npm run db:seed`                                 | Run the idempotent seed; existing users keep their password hash                           |
@@ -62,7 +62,7 @@ first seed, run `db:reset`: the seed only sets a password hash when it creates a
 
 - `appendix/` holds real company risk data and is git-ignored.
 - Work happens on `add-feature-*` branches merged into `main` through pull requests.
-- Test data: `test:db` and `e2e` create cycles in the dev database (year 2099) and delete exactly
+- Test data: `test:db` and `e2e` create cycles (with registers and items) in the dev database (year 2099) and delete exactly
   the ones they created when each test ends.
 - Next.js 16 uses `src/proxy.ts` (the renamed middleware) for redirects; real authorization is in
   `src/server/auth.ts` and the route handlers.
