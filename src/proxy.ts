@@ -17,12 +17,9 @@ export async function proxy(req: NextRequest) {
   }
 
   // AppShell sends users whose account was deactivated or deleted to /login?expired=1. Let them
-  // through (and drop the cookie) instead of bouncing them back to a dashboard they cannot use.
-  if (pathname === "/login" && searchParams.has("expired")) {
-    const res = NextResponse.next();
-    res.cookies.delete(SESSION_COOKIE);
-    return res;
-  }
+  // through instead of bouncing them back to a dashboard they cannot use. The cookie is left alone
+  // (a link must not be able to sign someone out); the next login replaces it.
+  if (pathname === "/login" && searchParams.has("expired")) return NextResponse.next();
   if (pathname === "/" || pathname === "/login") return go(homePathFor(claims.role));
   return NextResponse.next();
 }

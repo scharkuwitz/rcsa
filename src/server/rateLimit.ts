@@ -11,6 +11,7 @@ export function createRateLimiter(
   maxFailures: number,
   windowMs: number,
   now: () => number = Date.now,
+  maxKeys = 10_000,
 ): RateLimiter {
   const hits = new Map<string, number[]>();
 
@@ -20,6 +21,15 @@ export function createRateLimiter(
     if (list.length) hits.set(key, list);
     else hits.delete(key);
     return list;
+  }
+
+  /** Drops buckets whose window has passed, then the oldest ones if the map is still too big. */
+  function evict() {
+    for (const key of [...hits.keys()]) recent(key);
+    for (const key of hits.keys()) {
+      if (hits.size <= maxKeys) break;
+      hits.delete(key); // Map keeps insertion order, so these are the oldest
+    }
   }
 
   return {
@@ -32,6 +42,7 @@ export function createRateLimiter(
       const list = recent(key);
       list.push(now());
       hits.set(key, list);
+      if (hits.size > maxKeys) evict();
     },
     reset(key) {
       hits.delete(key);

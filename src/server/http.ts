@@ -5,6 +5,7 @@ import { HttpError } from "./guards";
 
 const MESSAGES = {
   400: mn.login.invalidInput,
+  413: mn.login.invalidInput,
   401: mn.errors.unauthorized,
   403: mn.errors.forbidden,
   404: mn.errors.notFound,

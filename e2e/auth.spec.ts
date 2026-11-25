@@ -186,14 +186,39 @@ test("a password longer than 72 bytes is rejected, not truncated", async ({ requ
 test("repeated wrong passwords are throttled with 429, other accounts are unaffected", async ({
   request,
 }) => {
-  const headers = { "x-forwarded-for": uniqueIp() };
+  // A fresh unknown email each run, so a rerun within the 15 minute window starts clean.
+  const victim = `throttle-${Date.now()}@max.test`;
   const attempt = (email: string, pass: string) =>
-    request.post("/api/auth/login", { data: { email, password: pass }, headers });
-  for (let i = 0; i < 10; i++) expect((await attempt(AUDITOR, "bad")).status()).toBe(401);
-  const blocked = await attempt(AUDITOR, password);
+    request.post("/api/auth/login", { data: { email, password: pass } });
+  for (let i = 0; i < 10; i++) expect((await attempt(victim, "bad")).status()).toBe(401);
+  const blocked = await attempt(victim, password);
   expect(blocked.status()).toBe(429);
   expect(Number(blocked.headers()["retry-after"])).toBeGreaterThan(0);
   expect((await attempt("auditor2@max.test", password)).status()).toBe(200);
+});
+
+test("an oversized login body is rejected with 413", async ({ request }) => {
+  const res = await request.post("/api/auth/login", {
+    data: { email: AUDITOR, password: "x".repeat(10_000) },
+  });
+  expect(res.status()).toBe(413);
+});
+
+test("logout refuses a foreign Origin", async ({ request }) => {
+  const res = await request.post("/api/auth/logout", {
+    headers: { origin: "https://evil.example" },
+  });
+  expect(res.status()).toBe(403);
+});
+
+test("a login request through a proxy whose Origin matches the forwarded host is accepted", async ({
+  request,
+}) => {
+  const res = await request.post("/api/auth/login", {
+    data: { email: AUDITOR, password },
+    headers: { origin: "https://rcsa.example.com", "x-forwarded-host": "rcsa.example.com" },
+  });
+  expect(res.status()).toBe(200);
 });
 
 test("the login form posts, so credentials never fall back into the URL", async ({ page }) => {
@@ -214,7 +239,7 @@ test("a valid token for a user that no longer exists lands on /login without a r
   await page.goto("/auditor");
   await expect(page).toHaveURL(/\/login\?expired=1$/);
   await expect(page.getByRole("button", { name: "Нэвтрэх" })).toBeVisible();
-  // The stale cookie is dropped, so a normal visit to /login stays on /login.
+  // Visiting /login again takes one hop through the dashboard and ends on the expired login page.
   await page.goto("/login");
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?expired=1$/);
 });

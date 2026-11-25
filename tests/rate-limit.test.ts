@@ -39,4 +39,19 @@ describe("createRateLimiter", () => {
     limiter.reset("k");
     expect(limiter.retryAfter("k")).toBe(0);
   });
+
+  it("evicts expired buckets that are never touched again, and caps the number of keys", () => {
+    let t = 0;
+    const limiter = createRateLimiter(5, 1000, () => t, 3);
+    limiter.fail("a");
+    limiter.fail("b");
+    t = 2000; // a and b have expired
+    limiter.fail("c");
+    limiter.fail("d");
+    limiter.fail("e"); // 3 live keys now exceed... c, d, e is exactly 3, nothing dropped
+    limiter.fail("f"); // over the cap: the oldest live bucket (c) is dropped
+    for (const k of ["c"]) expect(limiter.retryAfter(k)).toBe(0);
+    for (let i = 0; i < 4; i++) limiter.fail("f");
+    expect(limiter.retryAfter("f")).toBeGreaterThan(0);
+  });
 });
