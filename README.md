@@ -45,6 +45,16 @@ Health check: `GET http://localhost:3000/api/health` → `{"ok":true,"db":true}`
 `db:reset` wipes all data, so use it on the local dev database only. If you change `SEED_PASSWORD` after the
 first seed, run `db:reset`: the seed only sets a password hash when it creates a user.
 
+## Production settings
+
+- `JWT_SECRET`: random, 32+ characters (`openssl rand -base64 48`).
+- `PUBLIC_ORIGIN`: the exact public origin, for example `https://rcsa.example.com`. Login and logout
+  refuse browser requests from any other origin.
+- `TRUST_PROXY=1`: only behind a reverse proxy that overwrites `X-Forwarded-For`, `-Host` and
+  `-Proto`. It adds a per-client-IP login budget.
+- Failed-login throttling is in memory and per process (10 attempts per email per 15 minutes).
+  Run a single instance, or move the counters to a shared store first.
+
 ## Notes
 
 - `appendix/` holds real company risk data and is git-ignored.

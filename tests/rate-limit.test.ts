@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRateLimiter, type Reservation } from "@/server/rateLimit";
+import { createConcurrencyGate, createRateLimiter, type Reservation } from "@/server/rateLimit";
 
 function setup(max = 3, windowMs = 1000, maxKeys = 10_000) {
   let t = 0;
@@ -36,13 +36,6 @@ describe("createRateLimiter", () => {
     limiter.reserve("k");
     expect(ok(limiter.reserve("k"))).toBe(false);
     advance(1001);
-    expect(ok(limiter.reserve("k"))).toBe(true);
-  });
-
-  it("reset clears the attempts", () => {
-    const { limiter } = setup(1);
-    limiter.reserve("k");
-    limiter.reset("k");
     expect(ok(limiter.reserve("k"))).toBe(true);
   });
 
@@ -89,5 +82,19 @@ describe("createRateLimiter", () => {
     expect(ok(limiter.reserve("c"))).toBe(true);
     expect(ok(limiter.reserve("c"))).toBe(true);
     expect(ok(limiter.reserve("c"))).toBe(false); // c really accumulated its attempts
+  });
+});
+
+describe("createConcurrencyGate", () => {
+  it("hands out at most `max` slots and frees them once", () => {
+    const acquire = createConcurrencyGate(2);
+    const a = acquire();
+    const b = acquire();
+    expect(a && b).toBeTruthy();
+    expect(acquire()).toBeNull();
+    a!();
+    a!(); // freeing twice must not free a second slot
+    expect(acquire()).not.toBeNull();
+    expect(acquire()).toBeNull();
   });
 });

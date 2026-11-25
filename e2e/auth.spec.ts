@@ -63,20 +63,21 @@ test("a signed-in user visiting /login or / is sent home", async ({ page }) => {
 });
 
 test("a wrong password shows a Mongolian error and stays on /login", async ({ page }) => {
-  await page.setExtraHTTPHeaders({ "x-forwarded-for": uniqueIp() });
-  await uiLogin(page, AUDITOR, "wrong-password");
+  // An unknown email gives the same message and does not use up a real account's attempts.
+  await uiLogin(page, `wrong-${Date.now()}@max.test`, "wrong-password");
   await expect(page.locator("form [role=alert]")).toHaveText("И-мэйл эсвэл нууц үг буруу байна");
   await expect(page).toHaveURL(/\/login$/);
 });
 
 test("an unknown email gets the same error as a wrong password", async ({ request }) => {
   const headers = { "x-forwarded-for": uniqueIp() };
+  const someAuditor = `auditor${1 + Math.floor(Math.random() * 5)}@max.test`; // spread the failures
   const a = await request.post("/api/auth/login", {
     data: { email: "nobody@max.test", password },
     headers,
   });
   const b = await request.post("/api/auth/login", {
-    data: { email: AUDITOR, password: "nope" },
+    data: { email: someAuditor, password: "nope" },
     headers,
   });
   expect(a.status()).toBe(401);

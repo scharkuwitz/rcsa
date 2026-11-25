@@ -12,8 +12,6 @@ export interface RateLimiter {
   reserve(key: string): Reservation;
   /** Refunds exactly that reservation (an attempt that turned out fine or never really ran). */
   release(key: string, ticket: number): void;
-  /** Forgets all attempts for a key (a successful login). */
-  reset(key: string): void;
 }
 
 interface Attempt {
@@ -76,12 +74,31 @@ export function createRateLimiter(
       if (list.length) buckets.set(key, list);
       else buckets.delete(key);
     },
-    reset(key) {
-      buckets.delete(key);
-    },
   };
 }
 
 export const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
 /** Per client IP across all emails, only used with TRUST_PROXY=1. */
 export const ipLimiter = createRateLimiter(100, 15 * 60 * 1000);
+
+/**
+ * Caps how many credential checks (database lookup + bcrypt) run at once in this process, so login
+ * traffic for many different accounts cannot starve everything else. Returns a function that
+ * frees the slot, or null when the process is at its limit.
+ */
+export function createConcurrencyGate(max: number): () => (() => void) | null {
+  let running = 0;
+  return () => {
+    if (running >= max) return null;
+    running++;
+    let freed = false;
+    return () => {
+      if (!freed) {
+        freed = true;
+        running--;
+      }
+    };
+  };
+}
+
+export const acquireLoginSlot = createConcurrencyGate(8);

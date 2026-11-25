@@ -6,7 +6,7 @@ import { authenticate } from "@/server/auth";
 import { HttpError } from "@/server/guards";
 import { handle } from "@/server/http";
 import { assertSameOrigin } from "@/server/sameOrigin";
-import { ipLimiter, loginLimiter } from "@/server/rateLimit";
+import { acquireLoginSlot, ipLimiter, loginLimiter } from "@/server/rateLimit";
 
 // bcrypt ignores everything after 72 bytes, so longer passwords are rejected, not truncated.
 const body = z.object({
@@ -102,12 +102,19 @@ export function POST(req: Request) {
       if (ipKey && ip?.ok) ipLimiter.release(ipKey, ip.ticket);
     };
 
+    const free = acquireLoginSlot();
+    if (!free) {
+      refund(); // the check never ran, so the attempt does not count
+      return tooMany(1);
+    }
     let user;
     try {
       user = await authenticate(email, parsed.data.password);
     } catch (e) {
       refund(); // infrastructure failure (e.g. the database is down), not a wrong password
       throw e;
+    } finally {
+      free();
     }
     if (!user) {
       return NextResponse.json(
@@ -115,8 +122,7 @@ export function POST(req: Request) {
         { status: 401 },
       );
     }
-    loginLimiter.reset(key); // a good login clears the account's failures...
-    if (ipKey && ip?.ok) ipLimiter.release(ipKey, ip.ticket); // ...and must not eat the shared IP budget
+    refund(); // a good login is not a failed attempt: give back its own reservation only
 
     const token = await signSession({
       userId: user.id,
