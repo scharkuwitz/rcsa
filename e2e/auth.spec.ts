@@ -211,14 +211,34 @@ test("logout refuses a foreign Origin", async ({ request }) => {
   expect(res.status()).toBe(403);
 });
 
-test("a login request through a proxy whose Origin matches the forwarded host is accepted", async ({
-  request,
-}) => {
+test("a same-origin login (Origin equals Host) is accepted", async ({ request }) => {
+  const res = await request.post("/api/auth/login", {
+    data: { email: AUDITOR, password },
+    headers: { origin: BASE },
+  });
+  expect(res.status()).toBe(200);
+});
+
+test("X-Forwarded-Host is ignored without TRUST_PROXY", async ({ request }) => {
   const res = await request.post("/api/auth/login", {
     data: { email: AUDITOR, password },
     headers: { origin: "https://rcsa.example.com", "x-forwarded-host": "rcsa.example.com" },
   });
-  expect(res.status()).toBe(200);
+  expect(res.status()).toBe(403);
+});
+
+test("authenticated and error responses are not cacheable", async ({ request }) => {
+  expect((await request.get("/api/me")).headers()["cache-control"]).toBe("private, no-store");
+  await apiLogin(request, AUDITOR);
+  expect((await request.get("/api/me")).headers()["cache-control"]).toBe("private, no-store");
+});
+
+test("an oversized body is cut off with 413", async ({ request }) => {
+  const res = await request.post("/api/auth/login", {
+    headers: { "content-type": "application/json" },
+    data: Buffer.from(JSON.stringify({ email: AUDITOR, password: "x".repeat(50_000) })),
+  });
+  expect(res.status()).toBe(413);
 });
 
 test("the login form posts, so credentials never fall back into the URL", async ({ page }) => {

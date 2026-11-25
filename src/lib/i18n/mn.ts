@@ -17,6 +17,7 @@ export const mn = {
     auditorHome: "Аудиторын самбар",
     companyHome: "Компанийн самбар",
     logout: "Гарах",
+    logoutFailed: "Гарч чадсангүй. Дахин оролдоно уу",
   },
   roles: {
     group_auditor: "Группын аудитор",

@@ -51,3 +51,5 @@ export function createRateLimiter(
 }
 
 export const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
+/** Per client IP across all emails, only used with TRUST_PROXY=1. */
+export const ipLimiter = createRateLimiter(100, 15 * 60 * 1000);

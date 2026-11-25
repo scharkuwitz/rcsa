@@ -6,7 +6,7 @@ import { authenticate } from "@/server/auth";
 import { HttpError } from "@/server/guards";
 import { handle } from "@/server/http";
 import { assertSameOrigin } from "@/server/sameOrigin";
-import { loginLimiter } from "@/server/rateLimit";
+import { ipLimiter, loginLimiter } from "@/server/rateLimit";
 
 // bcrypt ignores everything after 72 bytes, so longer passwords are rejected, not truncated.
 const body = z.object({
@@ -19,11 +19,16 @@ const body = z.object({
 
 const MAX_BODY_BYTES = 4096;
 
-/** Behind a reverse proxy that sets X-Forwarded-For, set TRUST_PROXY=1 to throttle per client IP. */
-function throttleKey(req: Request, email: string): string {
-  if (process.env.TRUST_PROXY !== "1") return email;
+/**
+ * Throttle keys. Per email always (10 failures in 15 minutes: a deliberate trade-off, an attacker
+ * can briefly lock one account but cannot guess its password). Behind a reverse proxy that
+ * appends the real client address to X-Forwarded-For, set TRUST_PROXY=1 to also budget attempts
+ * per client IP across emails.
+ */
+function throttleKeys(req: Request, email: string): { account: string; ip: string | null } {
+  if (process.env.TRUST_PROXY !== "1") return { account: email, ip: null };
   const ip = req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
-  return `${ip}|${email}`;
+  return { account: `${ip}|${email}`, ip: `ip:${ip}` };
 }
 
 /** Login CSRF guard: only same-origin JSON requests may start a session. */
@@ -38,10 +43,22 @@ async function readSmallJson(req: Request): Promise<unknown> {
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
     throw new HttpError(413, "Body too large");
   }
-  const text = await req.text();
-  if (Buffer.byteLength(text) > MAX_BODY_BYTES) throw new HttpError(413, "Body too large");
+  // Count bytes as they arrive, so a body without Content-Length cannot be buffered whole.
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = req.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw new HttpError(413, "Body too large");
+    }
+    chunks.push(value);
+  }
   try {
-    return JSON.parse(text);
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     return null;
   }
@@ -59,8 +76,8 @@ export function POST(req: Request) {
     }
 
     const email = parsed.data.email.trim().toLowerCase();
-    const key = throttleKey(req, email);
-    const wait = loginLimiter.retryAfter(key);
+    const { account: key, ip: ipKey } = throttleKeys(req, email);
+    const wait = Math.max(loginLimiter.retryAfter(key), ipKey ? ipLimiter.retryAfter(ipKey) : 0);
     if (wait > 0) {
       return NextResponse.json(
         { error: "Too many attempts", message: mn.login.tooManyAttempts },
@@ -71,6 +88,7 @@ export function POST(req: Request) {
     // Count the attempt before the slow credential check, so a burst of concurrent requests
     // cannot all slip under the limit; a successful login resets it.
     loginLimiter.fail(key);
+    if (ipKey) ipLimiter.fail(ipKey);
     const user = await authenticate(email, parsed.data.password);
     if (!user) {
       return NextResponse.json(
