@@ -1,7 +1,7 @@
-import { redirect } from "next/navigation";
+import Link from "next/link";
 import { mn } from "@/lib/i18n/mn";
 import { homePathFor, type RoleCode } from "@/lib/session";
-import { getCurrentUser } from "@/server/auth";
+import { requirePageUser } from "@/server/auth";
 import { LogoutButton } from "./logout-button";
 
 /**
@@ -10,13 +10,20 @@ import { LogoutButton } from "./logout-button";
  * so a role change or deactivation applies without waiting for the token to expire.
  */
 export async function AppShell({ role, children }: { role: RoleCode; children: React.ReactNode }) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login?expired=1");
-  if (user.role !== role) redirect(homePathFor(user.role));
+  const user = await requirePageUser(role);
   return (
     <div className="min-h-screen">
-      <header className="flex items-center justify-between border-b border-neutral-200 px-6 py-3">
-        <strong>{mn.appName}</strong>
+      <header className="flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-3">
+        <nav className="flex items-center gap-6 text-sm" aria-label={mn.appName}>
+          <Link href={homePathFor(user.role)} className="text-base font-bold">
+            {mn.appName}
+          </Link>
+          {user.role === "group_auditor" && (
+            <Link href="/auditor/cycles" className="text-neutral-700 hover:text-neutral-950">
+              {mn.nav.cycles}
+            </Link>
+          )}
+        </nav>
         <div className="flex items-center gap-4 text-sm" data-testid="user-menu">
           <span>
             {user.fullName} · {mn.roles[user.role]}

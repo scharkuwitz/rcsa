@@ -1,9 +1,10 @@
 import "server-only";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { db } from "@/lib/db";
-import { SESSION_COOKIE, verifySession, type RoleCode } from "@/lib/session";
+import { SESSION_COOKIE, homePathFor, verifySession, type RoleCode } from "@/lib/session";
 import { HttpError, assertCompanyAccess, assertRole, type AuthUser } from "./guards";
 
 export { HttpError, assertCompanyAccess };
@@ -57,4 +58,15 @@ export async function requireUser(): Promise<AuthUser> {
 
 export async function requireRole(...roles: RoleCode[]): Promise<AuthUser> {
   return assertRole(await requireUser(), ...roles);
+}
+
+/**
+ * For pages: the signed-in user of the given role. A signed-out (or deactivated) user goes to the
+ * login page, a user of the other role to their own home.
+ */
+export async function requirePageUser(role: RoleCode): Promise<AuthUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login?expired=1");
+  if (user.role !== role) redirect(homePathFor(user.role));
+  return user;
 }
