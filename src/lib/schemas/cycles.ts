@@ -45,8 +45,10 @@ export const publishSchema = z.strictObject({ revision });
 
 const option = z.strictObject({
   code: z.string().trim().min(1).max(50).refine(noNul),
-  label: z.string().trim().min(1).max(200).refine(noNul),
+  label: z.string().trim().min(1).max(100).refine(noNul),
 });
+
+// Size bounds: the largest list these allow stays under the columns route's 1 MiB body cap.
 
 export const columnsSchema = z.strictObject({
   revision,
@@ -58,15 +60,15 @@ export const columnsSchema = z.strictObject({
         dataType: z.string().max(20),
         isRequired: z.boolean(),
         isEnabled: z.boolean(),
-        options: z.array(option).max(100).nullable().optional(),
+        options: z.array(option).max(50).nullable().optional(),
         help: z.string().max(1000).refine(noNul).nullable().optional(),
       }),
     )
     .min(1)
-    .max(100),
+    .max(60),
 });
 
 export const companiesSchema = z.strictObject({
   revision,
-  companies: z.array(z.strictObject({ companyId: id, auditorId: id.nullable() })).max(200),
+  companies: z.array(z.strictObject({ companyId: id, auditorId: id.nullable() })).max(1000),
 });

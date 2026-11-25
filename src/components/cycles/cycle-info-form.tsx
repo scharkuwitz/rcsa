@@ -59,6 +59,7 @@ export function CycleInfoForm({
   revision: initialRevision = "",
   onSaved,
   onDirtyChange,
+  onPendingChange,
 }: {
   mode: "create" | "edit";
   initial: CycleInfo;
@@ -68,6 +69,8 @@ export function CycleInfoForm({
   cycleId?: string;
   onSaved?: (cycle: CycleDetail) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Edit mode: told when a save starts and ends, so the wizard runs one save at a time. */
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState<Draft>(() => toDraft(initial));
@@ -130,11 +133,13 @@ export function CycleInfoForm({
     }
     const body = toBody(draft);
     const patch = { ...Object.fromEntries(changed.map((k) => [k, body[k]])), revision };
+    onPendingChange?.(true);
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycleId}`, {
       method: "PATCH",
       body: patch,
     });
     setPending(false);
+    onPendingChange?.(false);
     if (!res.ok) {
       setError(res);
       return;

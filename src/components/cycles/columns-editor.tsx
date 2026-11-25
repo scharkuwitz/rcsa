@@ -83,11 +83,14 @@ export function ColumnsEditor({
   sections,
   onSaved,
   onDirtyChange,
+  onPendingChange,
 }: {
   cycle: CycleDetail;
   sections: Record<string, LookupView>;
   onSaved: (cycle: CycleDetail) => void;
   onDirtyChange: (dirty: boolean) => void;
+  /** Told when a save starts and ends, so the wizard runs one save at a time. */
+  onPendingChange: (pending: boolean) => void;
 }) {
   const editable = cycle.status === "draft";
   const [rows, setRowsState] = useState<Row[]>(() => toRows(cycle.columns));
@@ -149,12 +152,14 @@ export function ColumnsEditor({
 
   async function save() {
     setPending(true);
+    onPendingChange(true);
     setError(null);
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycle.id}/columns`, {
       method: "PUT",
       body: { columns: rows.map(toInput), revision },
     });
     setPending(false);
+    onPendingChange(false);
     if (!res.ok) {
       setError(res);
       return;

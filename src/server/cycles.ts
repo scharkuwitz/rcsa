@@ -206,8 +206,9 @@ export interface CycleDetail {
     companyId: string;
     companyName: string;
     auditorId: string | null;
-    /** Set when the assigned auditor has since been deactivated (the assignment is kept). */
-    inactiveAuditorName: string | null;
+    auditorName: string | null;
+    /** False when the assigned auditor has since been deactivated (the assignment is kept). */
+    auditorActive: boolean;
     status: string;
     openedAt: string | null;
   }[];
@@ -250,7 +251,8 @@ export async function getCycle(id: string): Promise<CycleDetail> {
       companyId: cc.companyId,
       companyName: cc.company.name,
       auditorId: cc.auditorId,
-      inactiveAuditorName: cc.auditor && !cc.auditor.isActive ? cc.auditor.fullName : null,
+      auditorName: cc.auditor?.fullName ?? null,
+      auditorActive: cc.auditor?.isActive ?? true,
       status: cc.status,
       openedAt: cc.openedAt?.toISOString() ?? null,
     })),

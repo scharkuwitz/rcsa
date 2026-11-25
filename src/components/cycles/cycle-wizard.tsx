@@ -41,6 +41,10 @@ export function CycleWizard({
   const [tab, setTab] = useState<Tab>("info");
   const [confirm, setConfirm] = useState<Action | null>(null);
   const [pending, setPending] = useState(false);
+  // A tab save in flight: other tabs and the lifecycle actions wait for it, so responses cannot
+  // arrive out of order and an older snapshot can never replace a newer one.
+  const [saving, setSaving] = useState(false);
+  const busy = pending || saving;
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const t = mn.cycles;
 
@@ -164,7 +168,7 @@ export function CycleWizard({
                 type="button"
                 className={dangerButton}
                 onClick={() => setConfirm("delete")}
-                disabled={pending}
+                disabled={busy}
               >
                 {t.actions.delete}
               </button>
@@ -172,7 +176,7 @@ export function CycleWizard({
                 type="button"
                 className={primaryButton}
                 onClick={() => setConfirm("publish")}
-                disabled={pending || anyDirty || stale}
+                disabled={busy || anyDirty || stale}
                 title={anyDirty ? mn.cycles.unsaved : undefined}
               >
                 {t.actions.publish}
@@ -184,7 +188,7 @@ export function CycleWizard({
               type="button"
               className={secondaryButton}
               onClick={() => setConfirm("close")}
-              disabled={pending || anyDirty}
+              disabled={busy || anyDirty}
               title={anyDirty ? mn.cycles.unsavedClose : undefined}
             >
               {t.actions.close}
@@ -209,6 +213,7 @@ export function CycleWizard({
             aria-selected={tab === k}
             aria-controls={`panel-${k}`}
             onClick={() => setTab(k)}
+            disabled={saving && tab !== k}
             className={`-mb-px border-b-2 px-4 py-2 text-sm ${
               tab === k
                 ? "border-neutral-900 font-semibold"
@@ -234,6 +239,7 @@ export function CycleWizard({
               revision={cycle.infoRevision}
               onSaved={(c) => onSaved("info", c)}
               onDirtyChange={(d) => markDirty("info", d)}
+              onPendingChange={setSaving}
             />
           </div>
         </section>
@@ -249,6 +255,7 @@ export function CycleWizard({
             sections={sections}
             onSaved={(c) => onSaved("columns", c)}
             onDirtyChange={(d) => markDirty("columns", d)}
+            onPendingChange={setSaving}
           />
         </section>
         <section
@@ -265,6 +272,7 @@ export function CycleWizard({
             companyStatus={companyStatus}
             onSaved={(c) => onSaved("companies", c)}
             onDirtyChange={(d) => markDirty("companies", d)}
+            onPendingChange={setSaving}
           />
         </section>
       </div>

@@ -15,7 +15,7 @@ import {
 } from "@/server/cycleRules";
 import { defaultColumns } from "@/server/defaultColumns";
 import { HttpError } from "@/server/guards";
-import { createCycleSchema, updateCycleSchema } from "@/lib/schemas/cycles";
+import { columnsSchema, createCycleSchema, updateCycleSchema } from "@/lib/schemas/cycles";
 
 const system: ColumnSpec[] = defaultColumns.map((c) => ({ ...c, options: null }));
 
@@ -363,5 +363,28 @@ describe("suggested auditors for a new cycle", () => {
 
   it("ignores a seeded email that is not an active auditor", () => {
     expect(suggestAuditors(companies, [auditors[1]], [], seed)[0].auditorId).toBeNull();
+  });
+});
+
+describe("request size bounds", () => {
+  it("the largest column list the schema accepts fits the 1 MiB body cap", () => {
+    const long = (n: number) => "Ө".repeat(n); // 2 bytes in UTF-8, like all Cyrillic
+    const body = {
+      revision: "r".repeat(64),
+      columns: Array.from({ length: 60 }, (_, i) => ({
+        key: `custom_${"x".repeat(43)}${String(i).padStart(7, "0")}`.slice(0, 60),
+        label: long(200),
+        dataType: "select",
+        isRequired: false,
+        isEnabled: true,
+        options: Array.from({ length: 50 }, (_, j) => ({
+          code: `${j}`.padStart(50, "o"),
+          label: long(100),
+        })),
+        help: long(1000),
+      })),
+    };
+    expect(columnsSchema.safeParse(body).success).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(1024 * 1024);
   });
 });

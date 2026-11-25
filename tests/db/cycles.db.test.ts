@@ -308,7 +308,7 @@ describe("cycle service", () => {
     ]);
     await db.user.update({ where: { id: tempAuditorId }, data: { isActive: false } });
     const suu = (await getCycle(id)).companies.find((cc) => cc.companyId === companyIds.suu)!;
-    expect(suu.inactiveAuditorName).toBe("Түр аудитор"); // shown as such in the wizard
+    expect(suu).toMatchObject({ auditorName: "Түр аудитор", auditorActive: false }); // marked in the wizard
     try {
       // re-saving the tab unchanged still works
       await saveCompanies(id, [

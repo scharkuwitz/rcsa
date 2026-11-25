@@ -36,6 +36,7 @@ export function CompaniesEditor({
   companyStatus,
   onSaved,
   onDirtyChange,
+  onPendingChange,
 }: {
   cycle: CycleDetail;
   companies: CompanyOption[];
@@ -43,6 +44,8 @@ export function CompaniesEditor({
   companyStatus: Record<string, LookupView>;
   onSaved: (cycle: CycleDetail) => void;
   onDirtyChange: (dirty: boolean) => void;
+  /** Told when a save starts and ends, so the wizard runs one save at a time. */
+  onPendingChange: (pending: boolean) => void;
 }) {
   const setEditable = cycle.status === "draft";
   const auditorEditable = cycle.status !== "closed";
@@ -55,11 +58,16 @@ export function CompaniesEditor({
       .map((cc) => ({ id: cc.companyId, name: cc.companyName })),
   ];
   const statusByCompany = new Map(cycle.companies.map((cc) => [cc.companyId, cc.status]));
-  // Assigned auditors who have since been deactivated stay selectable as they are, marked inactive.
-  const inactiveAuditors = new Map(
+  // An assigned auditor who is not among the choices (deactivated, or added after this page was
+  // loaded) is still shown by name, so the assignment never looks empty.
+  const optionIds = new Set(auditors.map((a) => a.id));
+  const assigned = new Map(
     cycle.companies
-      .filter((cc) => cc.auditorId && cc.inactiveAuditorName)
-      .map((cc) => [cc.auditorId!, cc.inactiveAuditorName!]),
+      .filter((cc) => cc.auditorId && !optionIds.has(cc.auditorId))
+      .map((cc) => [
+        cc.auditorId!,
+        cc.auditorActive ? (cc.auditorName ?? cc.auditorId!) : `${cc.auditorName} (${t.inactive})`,
+      ]),
   );
   const [sel, setSelState] = useState<Selection>(() => toSelection(cycle, rows));
   // The revision this selection was loaded from; the server refuses a save over newer changes.
@@ -89,6 +97,7 @@ export function CompaniesEditor({
 
   async function save() {
     setPending(true);
+    onPendingChange(true);
     setError(null);
     const body = {
       revision,
@@ -101,6 +110,7 @@ export function CompaniesEditor({
       body,
     });
     setPending(false);
+    onPendingChange(false);
     if (!res.ok) {
       setError(res);
       return;
@@ -182,10 +192,8 @@ export function CompaniesEditor({
                           {a.fullName}
                         </option>
                       ))}
-                      {s.auditorId && inactiveAuditors.has(s.auditorId) && (
-                        <option value={s.auditorId}>
-                          {inactiveAuditors.get(s.auditorId)} ({t.inactive})
-                        </option>
+                      {s.auditorId && assigned.has(s.auditorId) && (
+                        <option value={s.auditorId}>{assigned.get(s.auditorId)}</option>
                       )}
                     </select>
                   </td>
