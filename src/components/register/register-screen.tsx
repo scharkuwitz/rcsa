@@ -109,7 +109,8 @@ function RegisterView({
   // Closing or reloading the tab cannot wait for a save: ask the browser to warn instead.
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (!autosave.hasUnsaved()) return;
+      // After a conflict nothing more can be saved; the reload button is how to recover.
+      if (autosave.stale || !autosave.hasUnsaved()) return;
       void autosave.flushAll();
       e.preventDefault();
     };
