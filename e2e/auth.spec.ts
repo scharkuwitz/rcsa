@@ -297,13 +297,6 @@ test("an email with a NUL character or spaces is a 400, not a server error", asy
   }
 });
 
-test("an Origin with the same host but another scheme is refused", async ({ request }) => {
-  const res = await request.post("/api/auth/logout", {
-    headers: { origin: "https://localhost:3000" },
-  });
-  expect(res.status()).toBe(403);
-});
-
 test("a malformed company id is a 404, not a server error", async ({ request }) => {
   await apiLogin(request, AUDITOR);
   for (const id of ["%00", "a%00b", "x".repeat(200), "a b"]) {

@@ -93,7 +93,15 @@ export function POST(req: Request) {
     // cannot all slip under the limit; a successful login resets it.
     loginLimiter.fail(key);
     if (ipKey) ipLimiter.fail(ipKey);
-    const user = await authenticate(email, parsed.data.password);
+    let user;
+    try {
+      user = await authenticate(email, parsed.data.password);
+    } catch (e) {
+      // Infrastructure failure (e.g. the database is down), not a wrong password: give the attempt back.
+      loginLimiter.release(key);
+      if (ipKey) ipLimiter.release(ipKey);
+      throw e;
+    }
     if (!user) {
       return NextResponse.json(
         { error: "Invalid credentials", message: mn.login.invalidCredentials },

@@ -9,6 +9,11 @@ export interface RateLimiter {
   reset(key: string): void;
 }
 
+/**
+ * Memory is bounded by `maxKeys`. When the map is full the order of preference is: drop expired
+ * buckets, then drop the oldest bucket that is not blocked yet, and only if every bucket is
+ * blocked stop admitting new keys (they get a full-window block: fail closed).
+ */
 export function createRateLimiter(
   maxFailures: number,
   windowMs: number,
@@ -16,6 +21,7 @@ export function createRateLimiter(
   maxKeys = 10_000,
 ): RateLimiter {
   const hits = new Map<string, number[]>();
+  let saturated = false;
 
   function recent(key: string): number[] {
     const cutoff = now() - windowMs;
@@ -25,13 +31,21 @@ export function createRateLimiter(
     return list;
   }
 
-  /** Drops buckets whose window has passed. */
-  function evict() {
+  function makeRoom() {
     for (const key of [...hits.keys()]) recent(key);
+    for (const [key, list] of hits) {
+      if (hits.size <= maxKeys) break;
+      if (list.length < maxFailures) hits.delete(key); // Map order: oldest first
+    }
+    saturated = hits.size > maxKeys;
   }
 
   return {
     retryAfter(key) {
+      if (saturated && !hits.has(key)) {
+        makeRoom();
+        if (saturated) return Math.ceil(windowMs / 1000);
+      }
       const list = recent(key);
       if (list.length < maxFailures) return 0;
       return Math.max(1, Math.ceil((list[0] + windowMs - now()) / 1000));
@@ -39,14 +53,8 @@ export function createRateLimiter(
     fail(key) {
       const list = recent(key);
       list.push(now());
-      const isNew = !hits.has(key);
       hits.set(key, list);
-      if (hits.size > maxKeys) {
-        evict();
-        // Still full of live buckets: keep those (they hold real blocks) and do not track the
-        // newcomer, so memory stays bounded and no active limit is forgotten.
-        if (hits.size > maxKeys && isNew) hits.delete(key);
-      }
+      if (hits.size > maxKeys) makeRoom();
     },
     release(key) {
       const list = recent(key);

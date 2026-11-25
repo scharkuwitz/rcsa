@@ -40,20 +40,30 @@ describe("createRateLimiter", () => {
     expect(limiter.retryAfter("k")).toBe(0);
   });
 
-  it("evicts expired buckets, and never drops a live bucket when the map is full", () => {
+  it("when full, drops expired then unblocked buckets but keeps blocked ones", () => {
+    let t = 0;
+    const limiter = createRateLimiter(2, 1000, () => t, 2);
+    limiter.fail("blocked");
+    limiter.fail("blocked");
+    limiter.fail("a"); // a is not blocked yet
+    t = 10;
+    limiter.fail("b"); // 3 keys > 2: the oldest unblocked one (a) goes, "blocked" stays
+    expect(limiter.retryAfter("blocked")).toBeGreaterThan(0);
+    limiter.fail("a");
+    limiter.fail("a");
+    expect(limiter.retryAfter("a")).toBeGreaterThan(0); // an evicted key can still be throttled afresh
+  });
+
+  it("fails closed for new keys while every bucket is blocked, and recovers on expiry", () => {
     let t = 0;
     const limiter = createRateLimiter(1, 1000, () => t, 2);
-    limiter.fail("a");
-    limiter.fail("b");
-    t = 2000; // a and b expired
-    limiter.fail("c");
-    limiter.fail("d");
-    expect(limiter.retryAfter("c")).toBeGreaterThan(0);
-    expect(limiter.retryAfter("d")).toBeGreaterThan(0);
-    limiter.fail("e"); // full of live buckets: e is not tracked, c and d keep their blocks
-    expect(limiter.retryAfter("c")).toBeGreaterThan(0);
-    expect(limiter.retryAfter("d")).toBeGreaterThan(0);
-    expect(limiter.retryAfter("e")).toBe(0);
+    limiter.fail("x");
+    limiter.fail("y");
+    limiter.fail("z"); // everything is blocked and full
+    expect(limiter.retryAfter("newcomer")).toBeGreaterThan(0);
+    expect(limiter.retryAfter("x")).toBeGreaterThan(0);
+    t = 2000;
+    expect(limiter.retryAfter("newcomer")).toBe(0);
   });
 
   it("release gives back one reserved attempt", () => {
