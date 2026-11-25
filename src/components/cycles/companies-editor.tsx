@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
@@ -58,6 +59,7 @@ export function CompaniesEditor({
       .map((cc) => ({ id: cc.companyId, name: cc.companyName })),
   ];
   const statusByCompany = new Map(cycle.companies.map((cc) => [cc.companyId, cc.status]));
+  const registerByCompany = new Map(cycle.companies.map((cc) => [cc.companyId, cc.id]));
   // An assigned auditor who is not among the choices (deactivated, or added after this page was
   // loaded) is still shown by name, so the assignment never looks empty.
   const optionIds = new Set(auditors.map((a) => a.id));
@@ -198,7 +200,18 @@ export function CompaniesEditor({
                     </select>
                   </td>
                   <td className="px-3 py-2">
-                    {status && <StatusChip lookup={companyStatus[status]} code={status} />}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {status && <StatusChip lookup={companyStatus[status]} code={status} />}
+                      {cycle.status !== "draft" && registerByCompany.has(r.id) && (
+                        <Link
+                          href={`/auditor/cycles/${cycle.id}/companies/${registerByCompany.get(r.id)}`}
+                          className="text-xs text-blue-800 hover:underline"
+                          aria-label={`${r.name}: ${mn.register.viewRegister}`}
+                        >
+                          {mn.register.viewRegister}
+                        </Link>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

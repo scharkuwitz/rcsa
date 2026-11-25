@@ -23,6 +23,11 @@ export async function AppShell({ role, children }: { role: RoleCode; children: R
               {mn.nav.cycles}
             </Link>
           )}
+          {user.role === "risk_manager" && (
+            <Link href="/company/cycles" className="text-neutral-700 hover:text-neutral-950">
+              {mn.nav.cycles}
+            </Link>
+          )}
         </nav>
         <div className="flex items-center gap-4 text-sm" data-testid="user-menu">
           <span>

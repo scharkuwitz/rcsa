@@ -32,7 +32,7 @@ export const toDateString = (d: Date) => d.toISOString().slice(0, 10);
 /** YYYY-MM-DD → the Date Prisma stores in a DATE column. */
 export const fromDateString = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
-function toColumnSpec(c: {
+export function toColumnSpec(c: {
   key: string;
   label: string;
   section: string;
