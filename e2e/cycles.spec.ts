@@ -2,12 +2,12 @@ import "dotenv/config";
 import { Client } from "pg";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-// Needs the seeded dev DB and SEED_PASSWORD in .env. Every cycle made here has year 2099 and a
-// title starting with "E2E ", and is removed at the end (by that pattern, so cycles left by a
-// worker that was replaced after a failure are removed too).
+// Needs the seeded dev DB and SEED_PASSWORD in .env. Each test records the cycles it creates, and
+// afterEach deletes exactly those (and their audit rows), even when the test failed.
 const password = process.env.SEED_PASSWORD!;
 const AUDITOR = "auditor1@max.test";
 const MANAGER = "rm.max_impex@max.test";
+const created = new Set<string>();
 
 const info = (title: string) => ({
   year: 2099,
@@ -18,21 +18,21 @@ const info = (title: string) => ({
   note: null,
 });
 
-test.afterAll(async () => {
+test.afterEach(async () => {
+  if (!created.size) return;
+  const ids = [...created];
+  created.clear();
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
-  const cycles = await db.query(
-    "SELECT id FROM risk_cycles WHERE year = 2099 AND title LIKE 'E2E %'",
-  );
-  const ids = cycles.rows.map((r) => r.id);
-  if (ids.length) {
+  try {
     const ccs = await db.query("SELECT id FROM cycle_companies WHERE cycle_id = ANY($1)", [ids]);
     await db.query("DELETE FROM audit_logs WHERE entity_id = ANY($1)", [
       [...ids, ...ccs.rows.map((r) => r.id)],
     ]);
     await db.query("DELETE FROM risk_cycles WHERE id = ANY($1)", [ids]);
+  } finally {
+    await db.end();
   }
-  await db.end();
 });
 
 async function uiLogin(page: Page, email: string) {
@@ -51,6 +51,7 @@ async function apiCreate(request: APIRequestContext, title: string): Promise<str
   const res = await request.post("/api/cycles", { data: info(title) });
   expect(res.status()).toBe(201);
   const { id } = await res.json();
+  created.add(id);
   return id;
 }
 
@@ -67,7 +68,8 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await page.getByLabel("Нэр").fill(title);
   await page.getByLabel("ТОП эрсдэлийн доод тоо").fill("4");
   await page.getByRole("button", { name: "Үүсгэх" }).click();
-  await expect(page).toHaveURL(/\/auditor\/cycles\/[\w-]+$/);
+  await expect(page).toHaveURL(/\/auditor\/cycles\/(?!new$)[\w-]+$/);
+  created.add(new URL(page.url()).pathname.split("/").pop()!);
   await expect(page.getByTestId("cycle-status")).toHaveText("Ноорог");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
 
@@ -138,8 +140,12 @@ test("the auditor deletes a draft from the wizard", async ({ page }) => {
   await page.getByRole("button", { name: "Ноорог устгах" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Ноорог устгах" }).click();
   await expect(page).toHaveURL(/\/auditor\/cycles$/);
-  // Next keeps the previous page mounted but hidden, so check visibility rather than presence.
-  await expect(page.getByText(title)).toBeHidden();
+  // Look inside the list only: Next keeps the previous page mounted (hidden) and its route
+  // announcer may still repeat the old heading.
+  await expect(
+    page.getByTestId("cycle-list").or(page.getByText("Цикл үүсгээгүй байна")),
+  ).toBeVisible();
+  await expect(page.getByTestId("cycle-list").getByText(title)).toHaveCount(0);
   expect((await page.request.get(`/api/cycles/${id}`)).status()).toBe(404);
 });
 

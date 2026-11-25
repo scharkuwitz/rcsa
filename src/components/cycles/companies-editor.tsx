@@ -59,20 +59,24 @@ export function CompaniesEditor({
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
-  const selectedCount = rows.filter((r) => sel[r.id]?.included).length;
+  const [dirty, setDirty] = useState(false);
+  // A company that appears later (activated meanwhile) starts unselected.
+  const selOf = (id: string) => sel[id] ?? { included: false, auditorId: null };
+  const selectedCount = rows.filter((r) => selOf(r.id).included).length;
 
   function setSel(next: Selection) {
     setSelState(next);
     setSaved(false);
+    setDirty(true);
     onDirtyChange(true);
   }
 
   function patch(id: string, p: Partial<Selection[string]>) {
-    setSel({ ...sel, [id]: { ...sel[id], ...p } });
+    setSel({ ...sel, [id]: { ...selOf(id), ...p } });
   }
 
   function setAll(included: boolean) {
-    setSel(Object.fromEntries(rows.map((r) => [r.id, { ...sel[r.id], included }])));
+    setSel(Object.fromEntries(rows.map((r) => [r.id, { ...selOf(r.id), included }])));
   }
 
   async function save() {
@@ -80,8 +84,8 @@ export function CompaniesEditor({
     setError(null);
     const body = {
       companies: rows
-        .filter((r) => sel[r.id]?.included)
-        .map((r) => ({ companyId: r.id, auditorId: sel[r.id].auditorId })),
+        .filter((r) => selOf(r.id).included)
+        .map((r) => ({ companyId: r.id, auditorId: selOf(r.id).auditorId })),
     };
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycle.id}/companies`, {
       method: "PUT",
@@ -94,6 +98,7 @@ export function CompaniesEditor({
     }
     setSelState(toSelection(res.data.cycle, rows));
     setSaved(true);
+    setDirty(false);
     onDirtyChange(false);
     onSaved(res.data.cycle);
   }
@@ -108,10 +113,20 @@ export function CompaniesEditor({
         </span>
         {setEditable && (
           <>
-            <button type="button" className={secondaryButton} onClick={() => setAll(true)}>
+            <button
+              type="button"
+              className={secondaryButton}
+              onClick={() => setAll(true)}
+              disabled={pending}
+            >
               {t.selectAll}
             </button>
-            <button type="button" className={secondaryButton} onClick={() => setAll(false)}>
+            <button
+              type="button"
+              className={secondaryButton}
+              onClick={() => setAll(false)}
+              disabled={pending}
+            >
               {t.selectNone}
             </button>
           </>
@@ -129,7 +144,7 @@ export function CompaniesEditor({
           </thead>
           <tbody>
             {rows.map((r) => {
-              const s = sel[r.id];
+              const s = selOf(r.id);
               const status = statusByCompany.get(r.id);
               return (
                 <tr key={r.id} className="border-t border-neutral-100">
@@ -171,7 +186,12 @@ export function CompaniesEditor({
       <ErrorBox error={error} />
       {auditorEditable && (
         <div className="flex items-center gap-3">
-          <button type="button" className={primaryButton} onClick={save} disabled={pending}>
+          <button
+            type="button"
+            className={primaryButton}
+            onClick={save}
+            disabled={pending || !dirty}
+          >
             {pending ? mn.common.saving : mn.common.save}
           </button>
           {saved && (

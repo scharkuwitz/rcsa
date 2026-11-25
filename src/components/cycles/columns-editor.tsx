@@ -84,11 +84,15 @@ export function ColumnsEditor({
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  // Controls are locked while a save is in flight, so no edit can be lost when its result lands.
+  const canEdit = editable && !pending;
   const t = mn.cycles.columns;
 
   function setRows(next: Row[]) {
     setRowsState(next);
     setSaved(false);
+    setDirty(true);
     onDirtyChange(true);
   }
 
@@ -143,6 +147,7 @@ export function ColumnsEditor({
     }
     setRowsState(toRows(res.data.cycle.columns));
     setSaved(true);
+    setDirty(false);
     onDirtyChange(false);
     onSaved(res.data.cycle);
   }
@@ -179,7 +184,7 @@ export function ColumnsEditor({
                     <button
                       type="button"
                       aria-label={`${r.label || r.key}: ${mn.common.moveUp}`}
-                      disabled={!editable || i === 0}
+                      disabled={!canEdit || i === 0}
                       onClick={() => move(i, -1)}
                       className="rounded p-1 hover:bg-neutral-100 disabled:opacity-30"
                     >
@@ -188,7 +193,7 @@ export function ColumnsEditor({
                     <button
                       type="button"
                       aria-label={`${r.label || r.key}: ${mn.common.moveDown}`}
-                      disabled={!editable || i === rows.length - 1}
+                      disabled={!canEdit || i === rows.length - 1}
                       onClick={() => move(i, 1)}
                       className="rounded p-1 hover:bg-neutral-100 disabled:opacity-30"
                     >
@@ -209,7 +214,7 @@ export function ColumnsEditor({
                           aria-label={`${t.label} (${r.key})`}
                           value={r.label}
                           maxLength={200}
-                          disabled={!editable}
+                          disabled={!canEdit}
                           onChange={(e) => update(i, { label: e.target.value })}
                           className={inputClass}
                         />
@@ -219,7 +224,7 @@ export function ColumnsEditor({
                             <textarea
                               rows={3}
                               value={r.optionsText}
-                              disabled={!editable}
+                              disabled={!canEdit}
                               onChange={(e) => update(i, { optionsText: e.target.value })}
                               className={inputClass}
                             />
@@ -242,7 +247,7 @@ export function ColumnsEditor({
                       <select
                         aria-label={`${t.dataType} (${r.key})`}
                         value={r.dataType}
-                        disabled={!editable}
+                        disabled={!canEdit}
                         onChange={(e) => update(i, { dataType: e.target.value })}
                         className={inputClass}
                       >
@@ -259,7 +264,7 @@ export function ColumnsEditor({
                       type="checkbox"
                       aria-label={`${r.label || r.key}: ${t.enabled}`}
                       checked={r.isEnabled}
-                      disabled={!editable || r.isLocked}
+                      disabled={!canEdit || r.isLocked}
                       onChange={(e) => update(i, { isEnabled: e.target.checked })}
                     />
                   </td>
@@ -268,7 +273,7 @@ export function ColumnsEditor({
                       type="checkbox"
                       aria-label={`${r.label || r.key}: ${t.required}`}
                       checked={r.isRequired}
-                      disabled={!editable || r.isLocked || computed || !r.isEnabled}
+                      disabled={!canEdit || r.isLocked || computed || !r.isEnabled}
                       onChange={(e) => update(i, { isRequired: e.target.checked })}
                     />
                   </td>
@@ -277,6 +282,7 @@ export function ColumnsEditor({
                       <button
                         type="button"
                         aria-label={`${r.label || r.key}: ${mn.common.delete}`}
+                        disabled={pending}
                         onClick={() => setRows(rows.filter((_, j) => j !== i))}
                         className="rounded p-1 text-red-700 hover:bg-red-50"
                       >
@@ -296,7 +302,12 @@ export function ColumnsEditor({
           <button type="button" className={secondaryButton} onClick={addCustom} disabled={pending}>
             + {t.addCustom}
           </button>
-          <button type="button" className={primaryButton} onClick={save} disabled={pending}>
+          <button
+            type="button"
+            className={primaryButton}
+            onClick={save}
+            disabled={pending || !dirty}
+          >
             {pending ? mn.common.saving : mn.common.save}
           </button>
           {saved && (

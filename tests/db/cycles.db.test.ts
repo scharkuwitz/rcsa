@@ -110,13 +110,30 @@ describe("cycle service", () => {
     expect(c.columns.every((col) => col.isSystem)).toBe(true);
     expect(c.companies).toHaveLength(17);
     expect(c.companies.every((cc) => cc.status === "draft")).toBe(true);
-    // the seeded default: auditor1 has Хан Алтай
-    expect(c.companies.find((cc) => cc.companyId === companyIds.khan_altai)!.auditorId).toBe(
-      auditor.id,
+    // every suggested auditor is an active auditor (which one depends on earlier cycles: see the
+    // carry-forward test below and the suggestAuditors unit tests)
+    const auditorIds = new Set(
+      (await db.user.findMany({ where: { isActive: true, role: { code: "group_auditor" } } })).map(
+        (u) => u.id,
+      ),
     );
+    expect(c.companies.every((cc) => cc.auditorId && auditorIds.has(cc.auditorId))).toBe(true);
     const log = await db.auditLog.findFirst({ where: { entityId: id, action: "create" } });
     expect(log?.toStatus).toBe("draft");
     expect((await listCycles()).find((l) => l.id === id)?.companiesByStatus).toEqual({ draft: 17 });
+  });
+
+  it("a new cycle suggests the auditor each company had in the latest cycle", async () => {
+    const first = await newCycle();
+    const assignments = (await getCycle(first)).companies.map((cc) => ({
+      companyId: cc.companyId,
+      auditorId: cc.companyId === companyIds.khan_altai ? otherAuditorId : cc.auditorId,
+    }));
+    await replaceCompanies(auditor, first, assignments);
+    const second = await getCycle(await newCycle());
+    expect(second.companies.find((cc) => cc.companyId === companyIds.khan_altai)!.auditorId).toBe(
+      otherAuditorId,
+    );
   });
 
   it("edits a draft fully and runs the whole publish → freeze → close path", async () => {
@@ -259,6 +276,33 @@ describe("cycle service", () => {
         replaceCompanies(auditor, id, [{ companyId: companyIds.suu, auditorId: rm.id }]),
       ),
     ).toBe(400);
+  });
+
+  it("keeps an assignment whose auditor was deactivated, but refuses a new one", async () => {
+    const id = await newCycle();
+    await replaceCompanies(auditor, id, [
+      { companyId: companyIds.suu, auditorId: otherAuditorId },
+      { companyId: companyIds.max_impex, auditorId: null },
+    ]);
+    await db.user.update({ where: { id: otherAuditorId }, data: { isActive: false } });
+    try {
+      // re-saving the tab unchanged still works
+      await replaceCompanies(auditor, id, [
+        { companyId: companyIds.suu, auditorId: otherAuditorId },
+        { companyId: companyIds.max_impex, auditorId: auditor.id },
+      ]);
+      // assigning the inactive auditor to another company does not
+      expect(
+        await statusOf(
+          replaceCompanies(auditor, id, [
+            { companyId: companyIds.suu, auditorId: otherAuditorId },
+            { companyId: companyIds.max_impex, auditorId: otherAuditorId },
+          ]),
+        ),
+      ).toBe(400);
+    } finally {
+      await db.user.update({ where: { id: otherAuditorId }, data: { isActive: true } });
+    }
   });
 
   it("deletes a draft with its columns and company rows", async () => {

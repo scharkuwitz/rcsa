@@ -62,7 +62,7 @@ first seed, run `db:reset`: the seed only sets a password hash when it creates a
 
 - `appendix/` holds real company risk data and is git-ignored.
 - Work happens on `add-feature-*` branches merged into `main` through pull requests.
-- Test data: e2e cycles use year 2099 and titles starting with `E2E `; they are deleted after the
-  run, so do not create real cycles with that pattern in a dev database you test against.
+- Test data: `test:db` and `e2e` create cycles in the dev database (year 2099) and delete exactly
+  the ones they created when each test ends.
 - Next.js 16 uses `src/proxy.ts` (the renamed middleware) for redirects; real authorization is in
   `src/server/auth.ts` and the route handlers.

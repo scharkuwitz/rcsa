@@ -3,10 +3,10 @@ import { z } from "zod";
 
 const id = z.string().regex(/^[\w-]{1,64}$/);
 
-/** A calendar date as YYYY-MM-DD that really exists (no 2026-02-30). */
+/** A calendar date as YYYY-MM-DD that really exists (no 2026-02-30), in the years 2000–2100. */
 export const dateString = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .regex(/^(20\d\d|2100)-\d{2}-\d{2}$/)
   .refine((s) => {
     const d = new Date(`${s}T00:00:00.000Z`);
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
 import type { CycleStatus, InfoField } from "@/server/cycleRules";
@@ -72,6 +72,10 @@ export function CycleInfoForm({
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [pending, setPending] = useState(false);
   const [savedAt, setSavedAt] = useState(false);
+  // Next keeps a page it navigated away from mounted but hidden (and shows it again on Back).
+  // Hiding runs effect cleanups, so a create that navigated away leaves an idle form behind
+  // instead of one stuck on "saving".
+  useEffect(() => () => setPending(false), []);
   const editable = editableFields(mode === "create" ? "new" : status);
   const changed = (Object.keys(draft) as InfoField[]).filter((k) => draft[k] !== saved[k]);
 

@@ -11,6 +11,7 @@ import {
   assertPublishable,
   datesInOrder,
   mergeColumns,
+  suggestAuditors,
   validateColumns,
   type ColumnInput,
   type ColumnOption,
@@ -213,33 +214,18 @@ export async function getLookups(kind: string) {
   );
 }
 
-/**
- * The auditor suggested for each active company: whoever had it in the most recent earlier cycle,
- * otherwise the seeded default mapping.
- */
+/** Suggested auditors for a new cycle's companies (see suggestAuditors). */
 async function defaultAuditors(tx: Tx): Promise<{ companyId: string; auditorId: string | null }[]> {
   const [companies, auditors, recent] = await Promise.all([
     tx.company.findMany({ where: { isActive: true }, orderBy: { order: "asc" } }),
     tx.user.findMany({ where: { isActive: true, role: { code: "group_auditor" } } }),
     tx.cycleCompany.findMany({
       where: { auditorId: { not: null } },
-      orderBy: { cycle: { createdAt: "desc" } },
+      orderBy: [{ cycle: { createdAt: "desc" } }, { cycleId: "desc" }],
       select: { companyId: true, auditorId: true },
     }),
   ]);
-  const activeAuditor = new Map(auditors.map((a) => [a.id, a]));
-  const byEmail = new Map(auditors.map((a) => [a.email, a.id]));
-  const lastUsed = new Map<string, string>();
-  for (const r of recent) {
-    if (r.auditorId && activeAuditor.has(r.auditorId) && !lastUsed.has(r.companyId)) {
-      lastUsed.set(r.companyId, r.auditorId);
-    }
-  }
-  return companies.map((co) => ({
-    companyId: co.id,
-    auditorId:
-      lastUsed.get(co.id) ?? byEmail.get(defaultAuditorEmailByCompany[co.code] ?? "") ?? null,
-  }));
+  return suggestAuditors(companies, auditors, recent, defaultAuditorEmailByCompany);
 }
 
 // ---------- writes ----------
@@ -423,7 +409,16 @@ export async function replaceCompanies(
         throw new HttpError(400, "Unknown company", mn.errors.invalidInput, [v.unknownCompany]);
       }
     }
-    const auditorIds = [...new Set(input.map((c) => c.auditorId).filter((a) => a !== null))];
+    // Only newly assigned auditors must be active: keeping an assignment whose auditor has since
+    // been deactivated must not block saving the rest of the tab.
+    const assigned = new Map(current.map((c) => [c.companyId, c.auditorId]));
+    const auditorIds = [
+      ...new Set(
+        input
+          .filter((c) => c.auditorId !== null && assigned.get(c.companyId) !== c.auditorId)
+          .map((c) => c.auditorId as string),
+      ),
+    ];
     if (auditorIds.length) {
       const found = await tx.user.count({
         where: { id: { in: auditorIds }, isActive: true, role: { code: "group_auditor" } },

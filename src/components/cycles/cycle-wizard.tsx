@@ -53,10 +53,10 @@ export function CycleWizard({
   const t = mn.cycles;
 
   const markDirty = (k: Tab) => (d: boolean) => setDirty((prev) => ({ ...prev, [k]: d }));
+  // A tab save answers with the whole cycle; only the header needs it (the tab keeps its own state).
   const onSaved = (c: CycleDetail) => {
     setCycle(c);
     setError(null);
-    router.refresh();
   };
 
   async function run(action: Action) {
@@ -80,7 +80,6 @@ export function CycleWizard({
     setCycle(res.data.cycle);
     setDirty({ info: false, columns: false, companies: false });
     setVersion((v) => v + 1);
-    router.refresh();
   }
 
   const confirmText = {
@@ -143,15 +142,18 @@ export function CycleWizard({
               type="button"
               className={secondaryButton}
               onClick={() => setConfirm("close")}
-              disabled={pending}
+              disabled={pending || anyDirty}
+              title={anyDirty ? mn.cycles.unsavedClose : undefined}
             >
               {t.actions.close}
             </button>
           )}
         </div>
       </header>
-      {anyDirty && cycle.status === "draft" && (
-        <p className="text-sm text-amber-800">{mn.cycles.unsaved}</p>
+      {anyDirty && cycle.status !== "closed" && (
+        <p className="text-sm text-amber-800">
+          {cycle.status === "draft" ? mn.cycles.unsaved : mn.cycles.unsavedClose}
+        </p>
       )}
       <ErrorBox error={error} />
 
