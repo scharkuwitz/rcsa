@@ -34,8 +34,8 @@ Health check: `GET http://localhost:3000/api/health` → `{"ok":true,"db":true}`
 | `npm run typecheck`                               | Generate Next route types, then `tsc --noEmit`                                             |
 | `npm run format`                                  | Prettier, write changes (`format:check` only checks)                                       |
 | `npm test`                                        | Vitest unit tests, no database needed                                                      |
-| `npm run test:db`                                 | Vitest tests that need the dev database (seed counts, idempotency)                         |
-| `npm run e2e`                                     | Playwright tests; starts `npm run dev` itself and needs the seeded dev DB                  |
+| `npm run test:db`                                 | Vitest tests that need the dev database (seed, cycle service); they remove their own data  |
+| `npm run e2e`                                     | Playwright tests; starts `npm run dev` itself, needs the seeded dev DB, removes its cycles |
 | `npm run db:migrate`                              | Apply schema changes and create a new migration (`prisma migrate dev`)                     |
 | `npm run db:seed`                                 | Run the idempotent seed; existing users keep their password hash                           |
 | `npm run db:reset`                                | **Destructive:** drop the dev DB, re-apply all migrations and re-seed with `SEED_PASSWORD` |
@@ -51,8 +51,8 @@ first seed, run `db:reset`: the seed only sets a password hash when it creates a
   a user, so to rotate the password of an already seeded database, update `users.password_hash` with a
   bcrypt hash of the new password (or, in development only, run `db:reset`).
 - `JWT_SECRET`: random, 32+ characters (`openssl rand -base64 48`).
-- `PUBLIC_ORIGIN`: the exact public origin, for example `https://rcsa.example.com`. Login and logout
-  refuse browser requests from any other origin.
+- `PUBLIC_ORIGIN`: the exact public origin, for example `https://rcsa.example.com`. Login, logout
+  and every write endpoint refuse browser requests from any other origin.
 - `TRUST_PROXY=1`: only behind a reverse proxy that overwrites `X-Forwarded-For`, `-Host` and
   `-Proto`. It adds a per-client-IP login budget.
 - Failed-login throttling is in memory and per process (10 attempts per email per 15 minutes).
@@ -62,5 +62,7 @@ first seed, run `db:reset`: the seed only sets a password hash when it creates a
 
 - `appendix/` holds real company risk data and is git-ignored.
 - Work happens on `add-feature-*` branches merged into `main` through pull requests.
+- Test data: `test:db` and `e2e` create cycles in the dev database (year 2099) and delete exactly
+  the ones they created when each test ends.
 - Next.js 16 uses `src/proxy.ts` (the renamed middleware) for redirects; real authorization is in
   `src/server/auth.ts` and the route handlers.

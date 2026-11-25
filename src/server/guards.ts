@@ -2,10 +2,18 @@
 // the current user.
 import type { RoleCode } from "@/lib/session";
 
+export type HttpStatus = 400 | 401 | 403 | 404 | 409 | 413;
+
+/**
+ * An error that becomes an HTTP response. `message` is the English code-level reason;
+ * `userMessage` (Mongolian) and `details` (a list of Mongolian problems) are shown to users.
+ */
 export class HttpError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 403 | 404 | 413,
+    public readonly status: HttpStatus,
     message: string,
+    public readonly userMessage?: string,
+    public readonly details?: string[],
   ) {
     super(message);
   }

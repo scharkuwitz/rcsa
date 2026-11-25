@@ -3,9 +3,7 @@ import { z } from "zod";
 import { mn } from "@/lib/i18n/mn";
 import { SESSION_COOKIE, homePathFor, sessionCookieOptions, signSession } from "@/lib/session";
 import { authenticate } from "@/server/auth";
-import { HttpError } from "@/server/guards";
-import { handle } from "@/server/http";
-import { assertSameOrigin } from "@/server/sameOrigin";
+import { assertSameOriginJson, handle, readSmallJson } from "@/server/http";
 import { acquireLoginSlot, ipLimiter, loginLimiter } from "@/server/rateLimit";
 
 // bcrypt ignores everything after 72 bytes, so longer passwords are rejected, not truncated.
@@ -35,39 +33,6 @@ function throttleKeys(req: Request, email: string): { account: string; ip: strin
   return { account: email, ip: `ip:${ip}` };
 }
 
-/** Login CSRF guard: only same-origin JSON requests may start a session. */
-function assertSameOriginJson(req: Request) {
-  if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
-    throw new HttpError(400, "Content-Type must be application/json");
-  }
-  assertSameOrigin(req);
-}
-
-async function readSmallJson(req: Request): Promise<unknown> {
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
-    throw new HttpError(413, "Body too large");
-  }
-  // Count bytes as they arrive, so a body without Content-Length cannot be buffered whole.
-  // On overflow we just stop reading (no cancel), so the 413 can still be sent on the socket.
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = req.body?.getReader();
-  while (reader) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      throw new HttpError(413, "Body too large");
-    }
-    chunks.push(value);
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
 function tooMany(retryAfter: number) {
   return NextResponse.json(
     { error: "Too many attempts", message: mn.login.tooManyAttempts },
@@ -78,7 +43,7 @@ function tooMany(retryAfter: number) {
 export function POST(req: Request) {
   return handle(async () => {
     assertSameOriginJson(req);
-    const parsed = body.safeParse(await readSmallJson(req));
+    const parsed = body.safeParse(await readSmallJson(req, MAX_BODY_BYTES));
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid input", message: mn.login.invalidInput },
