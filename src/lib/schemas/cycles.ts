@@ -1,0 +1,59 @@
+// Request bodies for the cycle endpoints (zod). Shared by the route handlers and their tests.
+import { z } from "zod";
+
+const id = z.string().regex(/^[\w-]{1,64}$/);
+
+/** A calendar date as YYYY-MM-DD that really exists (no 2026-02-30). */
+export const dateString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00.000Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, "Invalid date");
+
+const noNul = (s: string) => !s.includes("\0");
+
+const info = {
+  year: z.number().int().min(2000).max(2100),
+  title: z.string().trim().min(1).max(200).refine(noNul),
+  startDate: dateString,
+  dueDate: dateString,
+  topMin: z.number().int().min(0).max(100),
+  // An empty note is stored as null.
+  note: z
+    .string()
+    .max(2000)
+    .refine(noNul)
+    .nullable()
+    .transform((s) => (s?.trim() ? s.trim() : null)),
+};
+
+export const createCycleSchema = z.strictObject(info);
+export const updateCycleSchema = z.strictObject(info).partial();
+
+const option = z.strictObject({
+  code: z.string().trim().min(1).max(50).refine(noNul),
+  label: z.string().trim().min(1).max(200).refine(noNul),
+});
+
+export const columnsSchema = z.strictObject({
+  columns: z
+    .array(
+      z.strictObject({
+        key: z.string().max(60).refine(noNul),
+        label: z.string().max(200).refine(noNul),
+        dataType: z.string().max(20),
+        isRequired: z.boolean(),
+        isEnabled: z.boolean(),
+        options: z.array(option).max(100).nullable().optional(),
+        help: z.string().max(1000).refine(noNul).nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+
+export const companiesSchema = z.strictObject({
+  companies: z.array(z.strictObject({ companyId: id, auditorId: id.nullable() })).max(200),
+});
