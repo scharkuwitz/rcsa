@@ -26,7 +26,14 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     if (e instanceof HttpError) {
       return NextResponse.json(
         { error: e.message, message: MESSAGES[e.status] },
-        { status: e.status, headers: { "Cache-Control": NO_STORE } },
+        {
+          status: e.status,
+          headers: {
+            "Cache-Control": NO_STORE,
+            // The rest of an oversized upload is left unread, so do not reuse the connection.
+            ...(e.status === 413 ? { Connection: "close" } : {}),
+          },
+        },
       );
     }
     // Next's own control-flow errors (prerender bail-outs, redirects) carry a digest: rethrow them.

@@ -88,25 +88,28 @@ export function POST(req: Request) {
 
     const email = parsed.data.email.trim().toLowerCase();
     const { account: key, ip: ipKey } = throttleKeys(req, email);
-    // Reserve the attempt before the slow credential check, so a burst of concurrent requests
-    // cannot all slip under the limit.
-    const account = loginLimiter.reserve(key);
-    if (!account.ok) return tooMany(account.retryAfter);
+    // Admission, cheapest and least harmful first: the process-wide slot, the per-IP budget, and
+    // only then the per-account bucket (reserving it can evict another account's history, so a
+    // request that is turned away by the others must not get that far). Attempts are counted at
+    // once, so a burst of concurrent requests cannot all slip under a limit.
+    const free = acquireLoginSlot();
+    if (!free) return tooMany(1);
     const ip = ipKey ? ipLimiter.reserve(ipKey) : null;
     if (ip && !ip.ok) {
-      loginLimiter.release(key, account.ticket);
+      free();
       return tooMany(ip.retryAfter);
+    }
+    const account = loginLimiter.reserve(key);
+    if (!account.ok) {
+      free();
+      if (ipKey && ip?.ok) ipLimiter.release(ipKey, ip.ticket);
+      return tooMany(account.retryAfter);
     }
     const refund = () => {
       loginLimiter.release(key, account.ticket);
       if (ipKey && ip?.ok) ipLimiter.release(ipKey, ip.ticket);
     };
 
-    const free = acquireLoginSlot();
-    if (!free) {
-      refund(); // the check never ran, so the attempt does not count
-      return tooMany(1);
-    }
     let user;
     try {
       user = await authenticate(email, parsed.data.password);
