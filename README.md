@@ -47,6 +47,9 @@ first seed, run `db:reset`: the seed only sets a password hash when it creates a
 
 ## Production settings
 
+- `SEED_PASSWORD`: not the placeholder (the seed refuses it). The seed only sets a hash when it creates
+  a user, so to rotate the password of an already seeded database, update `users.password_hash` with a
+  bcrypt hash of the new password (or, in development only, run `db:reset`).
 - `JWT_SECRET`: random, 32+ characters (`openssl rand -base64 48`).
 - `PUBLIC_ORIGIN`: the exact public origin, for example `https://rcsa.example.com`. Login and logout
   refuse browser requests from any other origin.

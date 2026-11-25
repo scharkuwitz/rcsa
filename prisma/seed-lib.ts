@@ -21,6 +21,9 @@ import {
 /** Idempotent: every row is upserted by its natural key, so re-running changes nothing. */
 export async function seed(prisma: PrismaClient, seedPassword = process.env.SEED_PASSWORD) {
   if (!seedPassword) throw new Error("SEED_PASSWORD is not set");
+  if (seedPassword.startsWith("change-me")) {
+    throw new Error("SEED_PASSWORD is still the .env.example placeholder: choose a real password");
+  }
   if (Buffer.byteLength(seedPassword) > 72) {
     throw new Error("SEED_PASSWORD must be at most 72 bytes (bcrypt ignores anything longer)");
   }
