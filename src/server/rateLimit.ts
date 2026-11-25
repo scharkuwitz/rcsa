@@ -1,69 +1,83 @@
 // Small in-memory limiter for failed logins: per process, so it slows guessing on one instance.
 // Behind several instances, move the counters to the database or a shared store.
+
+/** `ticket` is set when the attempt was admitted; hand it back to `release` to refund that attempt. */
+export type Reservation = { ok: true; ticket: number } | { ok: false; retryAfter: number };
+
 export interface RateLimiter {
-  /** Seconds until a retry is allowed, or 0 when the key is not blocked. */
-  retryAfter(key: string): number;
-  fail(key: string): void;
-  /** Gives back the most recent failure (used when a reserved attempt turned out fine). */
-  release(key: string): void;
+  /**
+   * Admits or refuses an attempt for `key` and, when admitted, counts it at once, so concurrent
+   * requests cannot all pass the check before any of them finishes.
+   */
+  reserve(key: string): Reservation;
+  /** Refunds exactly that reservation (an attempt that turned out fine or never really ran). */
+  release(key: string, ticket: number): void;
+  /** Forgets all attempts for a key (a successful login). */
   reset(key: string): void;
 }
 
+interface Attempt {
+  at: number;
+  ticket: number;
+}
+
 /**
- * Memory is bounded by `maxKeys`. When the map is full the order of preference is: drop expired
- * buckets, then drop the oldest bucket that is not blocked yet, and only if every bucket is
- * blocked stop admitting new keys (they get a full-window block: fail closed).
+ * Memory is bounded by `maxKeys`. To admit a new key into a full map: drop expired buckets, then
+ * the oldest bucket that is not blocked, never a blocked one. If every bucket is blocked the new
+ * key is refused for a full window (fail closed).
  */
 export function createRateLimiter(
-  maxFailures: number,
+  maxAttempts: number,
   windowMs: number,
   now: () => number = Date.now,
   maxKeys = 10_000,
 ): RateLimiter {
-  const hits = new Map<string, number[]>();
-  let saturated = false;
+  const buckets = new Map<string, Attempt[]>();
+  let nextTicket = 1;
 
-  function recent(key: string): number[] {
+  function live(key: string): Attempt[] {
     const cutoff = now() - windowMs;
-    const list = (hits.get(key) ?? []).filter((t) => t > cutoff);
-    if (list.length) hits.set(key, list);
-    else hits.delete(key);
+    const list = (buckets.get(key) ?? []).filter((a) => a.at > cutoff);
+    if (list.length) buckets.set(key, list);
+    else buckets.delete(key);
     return list;
   }
 
-  function makeRoom() {
-    for (const key of [...hits.keys()]) recent(key);
-    for (const [key, list] of hits) {
-      if (hits.size <= maxKeys) break;
-      if (list.length < maxFailures) hits.delete(key); // Map order: oldest first
+  function makeRoom(): boolean {
+    for (const key of [...buckets.keys()]) live(key);
+    if (buckets.size < maxKeys) return true;
+    for (const [key, list] of buckets) {
+      if (list.length < maxAttempts) {
+        buckets.delete(key); // Map order: the oldest unblocked bucket
+        return true;
+      }
     }
-    saturated = hits.size > maxKeys;
+    return false;
   }
 
   return {
-    retryAfter(key) {
-      if (saturated && !hits.has(key)) {
-        makeRoom();
-        if (saturated) return Math.ceil(windowMs / 1000);
+    reserve(key) {
+      const list = live(key);
+      if (list.length >= maxAttempts) {
+        return {
+          ok: false,
+          retryAfter: Math.max(1, Math.ceil((list[0].at + windowMs - now()) / 1000)),
+        };
       }
-      const list = recent(key);
-      if (list.length < maxFailures) return 0;
-      return Math.max(1, Math.ceil((list[0] + windowMs - now()) / 1000));
+      if (list.length === 0 && buckets.size >= maxKeys && !makeRoom()) {
+        return { ok: false, retryAfter: Math.ceil(windowMs / 1000) };
+      }
+      const ticket = nextTicket++;
+      buckets.set(key, [...list, { at: now(), ticket }]);
+      return { ok: true, ticket };
     },
-    fail(key) {
-      const list = recent(key);
-      list.push(now());
-      hits.set(key, list);
-      if (hits.size > maxKeys) makeRoom();
-    },
-    release(key) {
-      const list = recent(key);
-      list.pop();
-      if (list.length) hits.set(key, list);
-      else hits.delete(key);
+    release(key, ticket) {
+      const list = live(key).filter((a) => a.ticket !== ticket);
+      if (list.length) buckets.set(key, list);
+      else buckets.delete(key);
     },
     reset(key) {
-      hits.delete(key);
+      buckets.delete(key);
     },
   };
 }

@@ -1,80 +1,93 @@
 import { describe, expect, it } from "vitest";
-import { createRateLimiter } from "@/server/rateLimit";
+import { createRateLimiter, type Reservation } from "@/server/rateLimit";
 
-function setup(max = 3, windowMs = 1000) {
+function setup(max = 3, windowMs = 1000, maxKeys = 10_000) {
   let t = 0;
-  const limiter = createRateLimiter(max, windowMs, () => t);
+  const limiter = createRateLimiter(max, windowMs, () => t, maxKeys);
   return { limiter, advance: (ms: number) => (t += ms) };
 }
 
+const ok = (r: Reservation) => r.ok;
+
 describe("createRateLimiter", () => {
-  it("allows failures up to the limit, then blocks with a retry time", () => {
+  it("admits attempts up to the limit, then refuses with a retry time", () => {
     const { limiter } = setup();
-    for (let i = 0; i < 3; i++) {
-      expect(limiter.retryAfter("k")).toBe(0);
-      limiter.fail("k");
-    }
-    expect(limiter.retryAfter("k")).toBe(1);
+    for (let i = 0; i < 3; i++) expect(ok(limiter.reserve("k"))).toBe(true);
+    const r = limiter.reserve("k");
+    expect(r).toEqual({ ok: false, retryAfter: 1 });
+  });
+
+  it("counts a reservation at once, so overlapping requests cannot all pass", () => {
+    const { limiter } = setup(2);
+    const results = [limiter.reserve("k"), limiter.reserve("k"), limiter.reserve("k")];
+    expect(results.map(ok)).toEqual([true, true, false]);
   });
 
   it("keeps keys apart", () => {
     const { limiter } = setup(1);
-    limiter.fail("a");
-    expect(limiter.retryAfter("a")).toBeGreaterThan(0);
-    expect(limiter.retryAfter("b")).toBe(0);
+    limiter.reserve("a");
+    expect(ok(limiter.reserve("a"))).toBe(false);
+    expect(ok(limiter.reserve("b"))).toBe(true);
   });
 
-  it("unblocks once the window has passed", () => {
+  it("admits again once the window has passed", () => {
     const { limiter, advance } = setup(2, 1000);
-    limiter.fail("k");
-    limiter.fail("k");
-    expect(limiter.retryAfter("k")).toBeGreaterThan(0);
+    limiter.reserve("k");
+    limiter.reserve("k");
+    expect(ok(limiter.reserve("k"))).toBe(false);
     advance(1001);
-    expect(limiter.retryAfter("k")).toBe(0);
+    expect(ok(limiter.reserve("k"))).toBe(true);
   });
 
-  it("reset clears the failures", () => {
+  it("reset clears the attempts", () => {
     const { limiter } = setup(1);
-    limiter.fail("k");
+    limiter.reserve("k");
     limiter.reset("k");
-    expect(limiter.retryAfter("k")).toBe(0);
+    expect(ok(limiter.reserve("k"))).toBe(true);
   });
 
-  it("when full, drops expired then unblocked buckets but keeps blocked ones", () => {
-    let t = 0;
-    const limiter = createRateLimiter(2, 1000, () => t, 2);
-    limiter.fail("blocked");
-    limiter.fail("blocked");
-    limiter.fail("a"); // a is not blocked yet
-    t = 10;
-    limiter.fail("b"); // 3 keys > 2: the oldest unblocked one (a) goes, "blocked" stays
-    expect(limiter.retryAfter("blocked")).toBeGreaterThan(0);
-    limiter.fail("a");
-    limiter.fail("a");
-    expect(limiter.retryAfter("a")).toBeGreaterThan(0); // an evicted key can still be throttled afresh
+  it("release refunds exactly the given reservation, not the newest one", () => {
+    const { limiter, advance } = setup(2, 1000);
+    const first = limiter.reserve("k");
+    advance(400);
+    limiter.reserve("k"); // a later, overlapping attempt
+    if (!first.ok) throw new Error("expected an admitted first attempt");
+    limiter.release("k", first.ticket);
+    expect(ok(limiter.reserve("k"))).toBe(true); // one slot is free again
+    expect(ok(limiter.reserve("k"))).toBe(false); // but the later attempt still counts
+    advance(700); // the refunded (oldest) one would have expired by now; the others have not
+    expect(ok(limiter.reserve("k"))).toBe(false);
+    limiter.release("k", 9999); // unknown ticket: harmless
+  });
+
+  it("when full, drops expired then the oldest unblocked bucket, but never a blocked one", () => {
+    const { limiter, advance } = setup(2, 1000, 2);
+    limiter.reserve("blocked");
+    limiter.reserve("blocked");
+    advance(10);
+    limiter.reserve("a"); // a is unblocked (1 of 2)
+    advance(10);
+    expect(ok(limiter.reserve("b"))).toBe(true); // full: a is evicted, "blocked" stays
+    expect(ok(limiter.reserve("blocked"))).toBe(false);
   });
 
   it("fails closed for new keys while every bucket is blocked, and recovers on expiry", () => {
-    let t = 0;
-    const limiter = createRateLimiter(1, 1000, () => t, 2);
-    limiter.fail("x");
-    limiter.fail("y");
-    limiter.fail("z"); // everything is blocked and full
-    expect(limiter.retryAfter("newcomer")).toBeGreaterThan(0);
-    expect(limiter.retryAfter("x")).toBeGreaterThan(0);
-    t = 2000;
-    expect(limiter.retryAfter("newcomer")).toBe(0);
+    const { limiter, advance } = setup(1, 1000, 2);
+    limiter.reserve("x");
+    limiter.reserve("y");
+    expect(limiter.reserve("newcomer")).toEqual({ ok: false, retryAfter: 1 });
+    expect(ok(limiter.reserve("x"))).toBe(false);
+    advance(2000);
+    expect(ok(limiter.reserve("newcomer"))).toBe(true);
   });
 
-  it("release gives back one reserved attempt", () => {
-    const { limiter } = setup(2);
-    limiter.fail("k");
-    limiter.fail("k");
-    expect(limiter.retryAfter("k")).toBeGreaterThan(0);
-    limiter.release("k");
-    expect(limiter.retryAfter("k")).toBe(0);
-    limiter.release("k");
-    limiter.release("k"); // releasing an empty bucket is harmless
-    expect(limiter.retryAfter("k")).toBe(0);
+  it("admits a new key into a full map with a higher limit and keeps the newcomer tracked", () => {
+    const { limiter } = setup(3, 1000, 2);
+    limiter.reserve("a");
+    limiter.reserve("b");
+    limiter.reserve("c"); // evicts a
+    expect(ok(limiter.reserve("c"))).toBe(true);
+    expect(ok(limiter.reserve("c"))).toBe(true);
+    expect(ok(limiter.reserve("c"))).toBe(false); // c really accumulated its attempts
   });
 });

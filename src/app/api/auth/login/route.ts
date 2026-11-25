@@ -68,6 +68,13 @@ async function readSmallJson(req: Request): Promise<unknown> {
   }
 }
 
+function tooMany(retryAfter: number) {
+  return NextResponse.json(
+    { error: "Too many attempts", message: mn.login.tooManyAttempts },
+    { status: 429, headers: { "Retry-After": String(retryAfter) } },
+  );
+}
+
 export function POST(req: Request) {
   return handle(async () => {
     assertSameOriginJson(req);
@@ -81,25 +88,25 @@ export function POST(req: Request) {
 
     const email = parsed.data.email.trim().toLowerCase();
     const { account: key, ip: ipKey } = throttleKeys(req, email);
-    const wait = Math.max(loginLimiter.retryAfter(key), ipKey ? ipLimiter.retryAfter(ipKey) : 0);
-    if (wait > 0) {
-      return NextResponse.json(
-        { error: "Too many attempts", message: mn.login.tooManyAttempts },
-        { status: 429, headers: { "Retry-After": String(wait) } },
-      );
+    // Reserve the attempt before the slow credential check, so a burst of concurrent requests
+    // cannot all slip under the limit.
+    const account = loginLimiter.reserve(key);
+    if (!account.ok) return tooMany(account.retryAfter);
+    const ip = ipKey ? ipLimiter.reserve(ipKey) : null;
+    if (ip && !ip.ok) {
+      loginLimiter.release(key, account.ticket);
+      return tooMany(ip.retryAfter);
     }
+    const refund = () => {
+      loginLimiter.release(key, account.ticket);
+      if (ipKey && ip?.ok) ipLimiter.release(ipKey, ip.ticket);
+    };
 
-    // Count the attempt before the slow credential check, so a burst of concurrent requests
-    // cannot all slip under the limit; a successful login resets it.
-    loginLimiter.fail(key);
-    if (ipKey) ipLimiter.fail(ipKey);
     let user;
     try {
       user = await authenticate(email, parsed.data.password);
     } catch (e) {
-      // Infrastructure failure (e.g. the database is down), not a wrong password: give the attempt back.
-      loginLimiter.release(key);
-      if (ipKey) ipLimiter.release(ipKey);
+      refund(); // infrastructure failure (e.g. the database is down), not a wrong password
       throw e;
     }
     if (!user) {
@@ -108,8 +115,8 @@ export function POST(req: Request) {
         { status: 401 },
       );
     }
-    loginLimiter.reset(key);
-    if (ipKey) ipLimiter.release(ipKey); // a good login must not eat the shared-gateway budget
+    loginLimiter.reset(key); // a good login clears the account's failures...
+    if (ipKey && ip?.ok) ipLimiter.release(ipKey, ip.ticket); // ...and must not eat the shared IP budget
 
     const token = await signSession({
       userId: user.id,
