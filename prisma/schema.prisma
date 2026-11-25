@@ -1,4 +1,6 @@
-// Models are added in M1 (see memory: data-model).
+// RCSA data model. Conventions: camelCase fields mapped to snake_case columns, snake_case tables,
+// cuid string ids. Status/kind/code columns are plain strings validated in the service layer
+// (their labels live in the lookups table).
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -6,4 +8,272 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+model Role {
+  id    String @id @default(cuid())
+  code  String @unique // group_auditor | risk_manager
+  label String
+  users User[]
+
+  @@map("roles")
+}
+
+model Company {
+  id        String         @id @default(cuid())
+  code      String         @unique
+  name      String
+  shortName String         @map("short_name")
+  isActive  Boolean        @default(true) @map("is_active")
+  order     Int            @default(0)
+  users     User[]
+  cycles    CycleCompany[]
+
+  @@map("companies")
+}
+
+model User {
+  id                  String    @id @default(cuid())
+  email               String    @unique
+  passwordHash        String    @map("password_hash")
+  fullName            String    @map("full_name")
+  roleId              String    @map("role_id")
+  companyId           String?   @map("company_id") // required for risk_manager
+  isActive            Boolean   @default(true) @map("is_active")
+  notificationsSeenAt DateTime? @map("notifications_seen_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  role           Role           @relation(fields: [roleId], references: [id])
+  company        Company?       @relation(fields: [companyId], references: [id])
+  createdCycles  RiskCycle[]
+  assignedCycles CycleCompany[]
+  updatedItems   RiskItem[]
+  auditLogs      AuditLog[]
+
+  @@index([roleId])
+  @@index([companyId])
+  @@map("users")
+}
+
+// Mongolian labels/descriptions for statuses and column sections.
+model Lookup {
+  id          String  @id @default(cuid())
+  kind        String // cycle_status | cycle_company_status | column_section
+  code        String
+  label       String
+  description String?
+  icon        String?
+  color       String?
+  order       Int     @default(0)
+
+  @@unique([kind, code])
+  @@map("lookups")
+}
+
+model RefVersion {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isCurrent Boolean  @default(false) @map("is_current")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  riskTypes     RefRiskType[]
+  scales        RefScale[]
+  matrixCells   RefMatrixCell[]
+  grades        RefGrade[]
+  responseTypes RefResponseType[]
+  cycles        RiskCycle[]
+
+  @@map("ref_versions")
+}
+
+model RefRiskType {
+  id           String @id @default(cuid())
+  refVersionId String @map("ref_version_id")
+  code         String
+  label        String
+  description  String
+  order        Int
+
+  refVersion RefVersion @relation(fields: [refVersionId], references: [id], onDelete: Cascade)
+  items      RiskItem[]
+
+  @@unique([refVersionId, code])
+  @@map("ref_risk_types")
+}
+
+model RefScale {
+  id           String @id @default(cuid())
+  refVersionId String @map("ref_version_id")
+  kind         String // probability | impact
+  score        Int // 1..5
+  label        String
+  description  String
+
+  refVersion RefVersion @relation(fields: [refVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([refVersionId, kind, score])
+  @@map("ref_scales")
+}
+
+model RefMatrixCell {
+  id           String @id @default(cuid())
+  refVersionId String @map("ref_version_id")
+  likelihood   Int
+  impact       Int
+  rank         Int // 1..25
+  gradeCode    String @map("grade_code")
+
+  refVersion RefVersion @relation(fields: [refVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([refVersionId, likelihood, impact])
+  @@unique([refVersionId, rank])
+  @@map("ref_matrix_cells")
+}
+
+model RefGrade {
+  id           String @id @default(cuid())
+  refVersionId String @map("ref_version_id")
+  code         String // L | M | H | C
+  label        String
+  description  String
+  color        String
+
+  refVersion RefVersion @relation(fields: [refVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([refVersionId, code])
+  @@map("ref_grades")
+}
+
+model RefResponseType {
+  id           String @id @default(cuid())
+  refVersionId String @map("ref_version_id")
+  code         String
+  label        String
+  description  String
+  order        Int
+
+  refVersion RefVersion @relation(fields: [refVersionId], references: [id], onDelete: Cascade)
+  items      RiskItem[]
+
+  @@unique([refVersionId, code])
+  @@map("ref_response_types")
+}
+
+model RiskCycle {
+  id           String    @id @default(cuid())
+  year         Int
+  title        String
+  startDate    DateTime  @map("start_date") @db.Date
+  dueDate      DateTime  @map("due_date") @db.Date
+  status       String    @default("draft") // draft | open | closed
+  topMin       Int       @default(5) @map("top_min")
+  note         String?
+  refVersionId String    @map("ref_version_id")
+  createdById  String    @map("created_by")
+  sentAt       DateTime? @map("sent_at") // publish time
+  closedAt     DateTime? @map("closed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  refVersion RefVersion     @relation(fields: [refVersionId], references: [id])
+  createdBy  User           @relation(fields: [createdById], references: [id])
+  columns    CycleColumn[]
+  companies  CycleCompany[]
+
+  @@index([year])
+  @@index([status])
+  @@map("risk_cycles")
+}
+
+model CycleColumn {
+  id         String  @id @default(cuid())
+  cycleId    String  @map("cycle_id")
+  key        String
+  label      String
+  section    String // definition | assessment | response | custom
+  isRequired Boolean @default(false) @map("is_required")
+  isEnabled  Boolean @default(true) @map("is_enabled")
+  order      Int
+  dataType   String  @map("data_type") // text|longtext|number|date|select|boolean|ref|score|computed
+  options    Json? // select choices: [{code,label}]
+  isSystem   Boolean @default(false) @map("is_system")
+  isLocked   Boolean @default(false) @map("is_locked")
+  help       String?
+
+  cycle RiskCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([cycleId, key])
+  @@map("cycle_columns")
+}
+
+model CycleCompany {
+  id          String    @id @default(cuid())
+  cycleId     String    @map("cycle_id")
+  companyId   String    @map("company_id")
+  auditorId   String?   @map("auditor_id")
+  status      String    @default("draft") // draft | open | in_progress | sent (returned | approved reserved)
+  openedAt    DateTime? @map("opened_at")
+  submittedAt DateTime? @map("submitted_at")
+  approvedAt  DateTime? @map("approved_at") // reserved
+  returnNote  String?   @map("return_note") // reserved
+
+  cycle   RiskCycle  @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  company Company    @relation(fields: [companyId], references: [id])
+  auditor User?      @relation(fields: [auditorId], references: [id])
+  items   RiskItem[]
+
+  @@unique([cycleId, companyId])
+  @@index([auditorId])
+  @@map("cycle_companies")
+}
+
+model RiskItem {
+  id             String    @id @default(cuid())
+  cycleCompanyId String    @map("cycle_company_id")
+  seq            Int // the № column: max+1 per company, stable
+  dept           String    @default("")
+  typeId         String?   @map("type_id")
+  risk           String    @default("")
+  cause          String    @default("")
+  description    String    @default("")
+  currentControl String    @default("") @map("current_control")
+  likelihood     Int? // 1..5
+  impact         Int? // 1..5
+  level          Int? // computed on the server: likelihood x impact
+  rank           Int? // computed on the server: matrix rank 1..25
+  grade          String? // computed on the server: L | M | H | C
+  responseTypeId String?   @map("response_type_id")
+  action         String    @default("")
+  owner          String    @default("")
+  dueDate        DateTime? @map("due_date") @db.Date
+  isTop          Boolean   @default(false) @map("is_top")
+  customValues   Json      @default("{}") @map("custom_values")
+  updatedById    String    @map("updated_by")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  cycleCompany CycleCompany     @relation(fields: [cycleCompanyId], references: [id], onDelete: Cascade)
+  type         RefRiskType?     @relation(fields: [typeId], references: [id])
+  responseType RefResponseType? @relation(fields: [responseTypeId], references: [id])
+  updatedBy    User             @relation(fields: [updatedById], references: [id])
+
+  @@index([cycleCompanyId, seq])
+  @@map("risk_items")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  entity     String // risk_cycle | cycle_company | risk_item
+  entityId   String   @map("entity_id")
+  action     String // create|update|delete|publish|close|status_change|submit
+  fromStatus String?  @map("from_status")
+  toStatus   String?  @map("to_status")
+  comment    String?
+  userId     String   @map("user_id")
+  at         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([at])
+  @@map("audit_logs")
 }
