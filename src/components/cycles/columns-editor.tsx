@@ -18,8 +18,11 @@ interface Row {
   isEnabled: boolean;
   isSystem: boolean;
   isLocked: boolean;
+  /** Select options as stored; sent back unchanged unless the auditor edits them. */
+  options: { code: string; label: string }[] | null;
   /** Select options as typed: one label per line. */
   optionsText: string;
+  optionsEdited: boolean;
   help: string;
 }
 
@@ -33,20 +36,27 @@ const toRows = (cols: CycleDetail["columns"]): Row[] =>
     isEnabled: c.isEnabled,
     isSystem: c.isSystem,
     isLocked: c.isLocked,
+    options: c.options,
     optionsText: (c.options ?? []).map((o) => o.label).join("\n"),
+    optionsEdited: false,
     help: c.help ?? "",
   }));
 
-/** Option codes are positional (o1, o2, ...): a draft has no stored values that refer to them. */
+/**
+ * Stored options go back as they are. Edited ones are rebuilt from the text, one per line, with
+ * positional codes (o1, o2, ...): a draft has no stored values that refer to them.
+ */
 function toInput(r: Row): ColumnInput {
   const options =
-    r.dataType === "select"
-      ? r.optionsText
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .map((label, i) => ({ code: `o${i + 1}`, label }))
-      : null;
+    r.dataType !== "select"
+      ? null
+      : !r.optionsEdited && r.options
+        ? r.options
+        : r.optionsText
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .map((label, i) => ({ code: `o${i + 1}`, label }));
   return {
     key: r.key,
     label: r.label,
@@ -129,7 +139,9 @@ export function ColumnsEditor({
         isEnabled: true,
         isSystem: false,
         isLocked: false,
+        options: null,
         optionsText: "",
+        optionsEdited: true,
         help: "",
       },
     ]);
@@ -228,7 +240,9 @@ export function ColumnsEditor({
                               rows={3}
                               value={r.optionsText}
                               disabled={!canEdit}
-                              onChange={(e) => update(i, { optionsText: e.target.value })}
+                              onChange={(e) =>
+                                update(i, { optionsText: e.target.value, optionsEdited: true })
+                              }
                               className={inputClass}
                             />
                           </label>

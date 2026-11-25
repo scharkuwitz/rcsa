@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
 import type { CycleStatus, InfoField } from "@/server/cycleRules";
@@ -76,6 +76,12 @@ export function CycleInfoForm({
   const [pending, setPending] = useState(false);
   const [savedAt, setSavedAt] = useState(false);
   const [revision, setRevision] = useState(initialRevision);
+  // The submit handler only exists after hydration; until then a click would be a native submit.
+  const hydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   // Next keeps a page it navigated away from mounted but hidden (and shows it again on Back);
   // hiding runs effect cleanups. After a create that finished and navigated away, the hidden form
   // is unlocked for a later visit; a create still in flight keeps it locked until it settles.
@@ -151,7 +157,7 @@ export function CycleInfoForm({
   });
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-4">
+    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-4">
       {mode === "edit" && status === "open" && <Notice>{mn.cycles.openEditable}</Notice>}
       {mode === "edit" && status === "closed" && <Notice>{mn.cycles.closedReadOnly}</Notice>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-[8rem_1fr]">
@@ -188,7 +194,7 @@ export function CycleInfoForm({
           <button
             type="submit"
             className={primaryButton}
-            disabled={pending || (mode === "edit" && changed.length === 0)}
+            disabled={!hydrated || pending || (mode === "edit" && changed.length === 0)}
           >
             {pending
               ? mn.common.saving

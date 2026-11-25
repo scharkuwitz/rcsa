@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { mn } from "@/lib/i18n/mn";
@@ -39,31 +39,64 @@ export function CycleWizard({
   const router = useRouter();
   const [cycle, setCycle] = useState(initial);
   const [tab, setTab] = useState<Tab>("info");
-  const [dirty, setDirty] = useState<Record<Tab, boolean>>({
-    info: false,
-    columns: false,
-    companies: false,
-  });
   const [confirm, setConfirm] = useState<Action | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
-  // Per-tab mount keys: bumping one remounts that tab from the latest `cycle`.
-  const [keys, setKeys] = useState<Record<Tab, number>>({ info: 0, columns: 0, companies: 0 });
-  const anyDirty = Object.values(dirty).some(Boolean);
   const t = mn.cycles;
 
-  const markDirty = (k: Tab) => (d: boolean) => setDirty((prev) => ({ ...prev, [k]: d }));
-  // A tab save answers with the whole cycle, which may include other auditors' changes. The saving
-  // tab keeps its own state; the other tabs are reloaded from it unless they hold unsaved edits.
-  const onSaved = (from: Tab) => (c: CycleDetail) => {
-    setCycle(c);
-    setError(null);
+  // Per tab: unsaved edits, the cycle revision its displayed data was loaded from, and a mount key
+  // (bumping it reloads the tab from the latest cycle). The refs mirror the state so callbacks that
+  // finish later (a save response) act on the current values, not those from when they started.
+  const clean = { info: false, columns: false, companies: false };
+  const [dirty, setDirtyState] = useState<Record<Tab, boolean>>(clean);
+  const dirtyRef = useRef(dirty);
+  const [loaded, setLoadedState] = useState<Record<Tab, string>>(() => ({
+    info: initial.revision,
+    columns: initial.revision,
+    companies: initial.revision,
+  }));
+  const loadedRef = useRef(loaded);
+  const [keys, setKeys] = useState<Record<Tab, number>>({ info: 0, columns: 0, companies: 0 });
+  const cycleRef = useRef(initial);
+  const anyDirty = Object.values(dirty).some(Boolean);
+  // Publish only what every tab shows: a tab still showing older data blocks it.
+  const stale = TABS.some((k) => loaded[k] !== cycle.revision);
+
+  function setDirty(next: Record<Tab, boolean>) {
+    dirtyRef.current = next;
+    setDirtyState(next);
+  }
+  function setLoaded(next: Record<Tab, string>) {
+    loadedRef.current = next;
+    setLoadedState(next);
+  }
+  /** Reloads the given tabs from the latest cycle. */
+  function reload(tabs: readonly Tab[]) {
+    if (!tabs.length) return;
+    const rev = cycleRef.current.revision;
+    setLoaded({ ...loadedRef.current, ...Object.fromEntries(tabs.map((k) => [k, rev])) });
     setKeys((prev) => {
       const next = { ...prev };
-      for (const k of TABS) if (k !== from && !dirty[k]) next[k] += 1;
+      for (const k of tabs) next[k] += 1;
       return next;
     });
-  };
+  }
+
+  // A tab that becomes clean (saved, or its edits undone) while showing older data is reloaded.
+  function markDirty(k: Tab, d: boolean) {
+    setDirty({ ...dirtyRef.current, [k]: d });
+    if (!d && loadedRef.current[k] !== cycleRef.current.revision) reload([k]);
+  }
+
+  // A tab save answers with the whole cycle, which may include other auditors' changes. The saving
+  // tab already shows its saved state; the others reload unless they hold unsaved edits.
+  function onSaved(from: Tab, c: CycleDetail) {
+    cycleRef.current = c;
+    setCycle(c);
+    setError(null);
+    setLoaded({ ...loadedRef.current, [from]: c.revision });
+    reload(TABS.filter((k) => k !== from && !dirtyRef.current[k]));
+  }
 
   async function run(action: Action) {
     setPending(true);
@@ -85,13 +118,10 @@ export function CycleWizard({
       router.replace("/auditor/cycles");
       return;
     }
+    cycleRef.current = res.data.cycle;
     setCycle(res.data.cycle);
-    setDirty({ info: false, columns: false, companies: false });
-    setKeys((prev) => ({
-      info: prev.info + 1,
-      columns: prev.columns + 1,
-      companies: prev.companies + 1,
-    }));
+    setDirty(clean);
+    reload(TABS);
   }
 
   const confirmText = {
@@ -142,7 +172,7 @@ export function CycleWizard({
                 type="button"
                 className={primaryButton}
                 onClick={() => setConfirm("publish")}
-                disabled={pending || anyDirty}
+                disabled={pending || anyDirty || stale}
                 title={anyDirty ? mn.cycles.unsaved : undefined}
               >
                 {t.actions.publish}
@@ -202,8 +232,8 @@ export function CycleWizard({
               status={cycle.status}
               initial={cycle}
               revision={cycle.infoRevision}
-              onSaved={onSaved("info")}
-              onDirtyChange={markDirty("info")}
+              onSaved={(c) => onSaved("info", c)}
+              onDirtyChange={(d) => markDirty("info", d)}
             />
           </div>
         </section>
@@ -217,8 +247,8 @@ export function CycleWizard({
             key={keys.columns}
             cycle={cycle}
             sections={sections}
-            onSaved={onSaved("columns")}
-            onDirtyChange={markDirty("columns")}
+            onSaved={(c) => onSaved("columns", c)}
+            onDirtyChange={(d) => markDirty("columns", d)}
           />
         </section>
         <section
@@ -233,8 +263,8 @@ export function CycleWizard({
             companies={companies}
             auditors={auditors}
             companyStatus={companyStatus}
-            onSaved={onSaved("companies")}
-            onDirtyChange={markDirty("companies")}
+            onSaved={(c) => onSaved("companies", c)}
+            onDirtyChange={(d) => markDirty("companies", d)}
           />
         </section>
       </div>

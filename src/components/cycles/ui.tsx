@@ -69,8 +69,8 @@ export function ConfirmDialog({
     <dialog
       ref={ref}
       onCancel={(e) => {
-        e.preventDefault();
-        onCancel();
+        e.preventDefault(); // Escape: closed through state, and not at all while the action runs
+        if (!pending) onCancel();
       }}
       className="m-auto max-w-md rounded-lg p-5 shadow-xl backdrop:bg-black/30"
     >
