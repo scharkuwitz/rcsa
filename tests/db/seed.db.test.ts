@@ -116,12 +116,6 @@ describe("seed (needs the dev database, run `npm run db:reset` first)", () => {
     }
   });
 
-  it("assigns every company to exactly one default auditor", async () => {
-    const { defaultAuditorEmailByCompany } = await import("../../prisma/seed-data/people");
-    const codes = (await prisma.company.findMany()).map((c) => c.code).sort();
-    expect(Object.keys(defaultAuditorEmailByCompany).sort()).toEqual(codes);
-  });
-
   it("stores no trailing whitespace in reference text", async () => {
     const types = await prisma.refRiskType.findMany();
     for (const t of types) {

@@ -94,12 +94,12 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await expect(columnsPanel.getByRole("status")).toHaveText("Хадгалагдсан");
   await expect(page.locator("[data-column]").nth(14)).toHaveAttribute("data-column", "custom_1");
 
-  // Компаниуд: two companies, another auditor for one of them
+  // Компаниуд: two companies (no per-company auditor: every auditor sees every cycle)
   await page.getByRole("tab", { name: "Компаниуд" }).click();
   await page.getByRole("button", { name: "Бүгдийг болих" }).click();
   await page.getByLabel("Макс импекс ХХК: Оролцох").check();
   await page.getByLabel("Сүү ХК: Оролцох").check();
-  await page.getByLabel("Сүү ХК: Аудитор").selectOption({ label: "Аудитор 3" });
+  await expect(page.getByLabel("Сүү ХК: Аудитор")).toHaveCount(0);
   const companiesPanel = page.locator("#panel-companies");
   await companiesPanel.getByRole("button", { name: "Хадгалах" }).click();
   await expect(companiesPanel.getByRole("status")).toHaveText("Хадгалагдсан");
@@ -110,6 +110,7 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await page.getByRole("dialog").getByRole("button", { name: "Нийтлэх" }).click();
   await expect(page.getByTestId("cycle-status")).toHaveText("Нээлттэй");
   await expect(companiesPanel.locator("[data-status=open]")).toHaveCount(2);
+  await expect(companiesPanel.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
   await page.getByRole("tab", { name: "Багана" }).click();
   await expect(columnsPanel.getByText("Цикл нийтлэгдсэн тул")).toBeVisible();
   await expect(columnsPanel.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
@@ -133,7 +134,7 @@ test("publish refuses a draft without companies and lists the reason", async ({ 
   const id = await apiCreate(page.request, `E2E хоосон ${Date.now()}`);
   const { cycle } = await (await page.request.get(`/api/cycles/${id}`)).json();
   const res = await page.request.put(`/api/cycles/${id}/companies`, {
-    data: { companies: [], revision: cycle.companiesRevision },
+    data: { companyIds: [], revision: cycle.companiesRevision },
   });
   expect(res.status()).toBe(200);
   await page.goto(`/auditor/cycles/${id}`);
@@ -201,10 +202,7 @@ test("after publish the columns, companies and fixed fields answer 409", async (
     isRequired: c.isRequired,
     isEnabled: c.isEnabled,
   }));
-  const companies = cycle.companies.map((c: { companyId: string; auditorId: string | null }) => ({
-    companyId: c.companyId,
-    auditorId: c.auditorId,
-  }));
+  const companyIds = cycle.companies.map((c: { companyId: string }) => c.companyId);
   const conflict = async (p: Promise<{ status(): number; json(): Promise<unknown> }>) => {
     const res = await p;
     expect(res.status()).toBe(409);
@@ -215,7 +213,7 @@ test("after publish the columns, companies and fixed fields answer 409", async (
   await conflict(request.put(`/api/cycles/${id}/columns`, { data: { columns, revision: colRev } }));
   await conflict(
     request.put(`/api/cycles/${id}/companies`, {
-      data: { companies: companies.slice(1), revision: coRev },
+      data: { companyIds: companyIds.slice(1), revision: coRev },
     }),
   );
   await conflict(request.patch(`/api/cycles/${id}`, { data: { title: "x", revision: infoRev } }));
@@ -231,21 +229,12 @@ test("after publish the columns, companies and fixed fields answer 409", async (
       })
     ).status(),
   ).toBe(200);
-  const swapped = companies.map((c: { companyId: string }) => ({ ...c, auditorId: null }));
-  expect(
-    (
-      await request.put(`/api/cycles/${id}/companies`, {
-        data: { companies: swapped, revision: coRev },
-      })
-    ).status(),
-  ).toBe(200);
-
   expect((await request.post(`/api/cycles/${id}/close`)).status()).toBe(200);
   await conflict(request.patch(`/api/cycles/${id}`, { data: { note: "x", revision: infoRev } }));
   const latest = (await (await request.get(`/api/cycles/${id}`)).json()).cycle;
   await conflict(
     request.put(`/api/cycles/${id}/companies`, {
-      data: { companies, revision: latest.companiesRevision },
+      data: { companyIds, revision: latest.companiesRevision },
     }),
   );
   await conflict(request.post(`/api/cycles/${id}/close`));

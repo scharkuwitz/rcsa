@@ -1,13 +1,7 @@
 import bcrypt from "bcryptjs";
 import type { PrismaClient } from "../src/generated/prisma/client";
 import { lookups } from "./seed-data/lookups";
-import {
-  auditorCompanies,
-  auditorEmail,
-  companies,
-  riskManagerEmail,
-  roles,
-} from "./seed-data/people";
+import { auditorCount, auditorEmail, companies, riskManagerEmail, roles } from "./seed-data/people";
 import {
   REF_VERSION_NAME,
   grades,
@@ -111,7 +105,7 @@ export async function seed(prisma: PrismaClient, seedPassword = process.env.SEED
   const auditorRole = await prisma.role.findUniqueOrThrow({ where: { code: "group_auditor" } });
   const managerRole = await prisma.role.findUniqueOrThrow({ where: { code: "risk_manager" } });
 
-  for (const n of Object.keys(auditorCompanies).map(Number)) {
+  for (let n = 1; n <= auditorCount; n++) {
     const email = auditorEmail(n);
     const fullName = `Аудитор ${n}`;
     await prisma.user.upsert({

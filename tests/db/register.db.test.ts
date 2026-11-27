@@ -93,12 +93,7 @@ async function publishedCycle(opts: { topMin?: number; customSelect?: boolean } 
     c = await getCycle(id);
   }
   const companyIds = [manager.companyId!, otherManager.companyId!];
-  await replaceCompanies(
-    auditor,
-    id,
-    companyIds.map((companyId) => ({ companyId, auditorId: auditor.id })),
-    c.companiesRevision,
-  );
+  await replaceCompanies(auditor, id, companyIds, c.companiesRevision);
   await publishCycle(auditor, id, (await getCycle(id)).revision);
   const ccs = await db.cycleCompany.findMany({ where: { cycleId: id } });
   const ccId = ccs.find((cc) => cc.companyId === manager.companyId)!.id;

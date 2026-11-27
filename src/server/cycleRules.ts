@@ -209,31 +209,6 @@ export function validateColumns(
   return [...new Set(errors)];
 }
 
-/**
- * The auditor suggested for each company of a new cycle: whoever had it most recently (if still an
- * active auditor), otherwise the seeded default mapping (company code → auditor email), else none.
- * `recent` is ordered newest cycle first.
- */
-export function suggestAuditors(
-  companies: readonly { id: string; code: string }[],
-  activeAuditors: readonly { id: string; email: string }[],
-  recent: readonly { companyId: string; auditorId: string | null }[],
-  seedDefaults: Readonly<Record<string, string>>,
-): { companyId: string; auditorId: string | null }[] {
-  const active = new Set(activeAuditors.map((a) => a.id));
-  const byEmail = new Map(activeAuditors.map((a) => [a.email, a.id]));
-  const lastUsed = new Map<string, string>();
-  for (const r of recent) {
-    if (r.auditorId && active.has(r.auditorId) && !lastUsed.has(r.companyId)) {
-      lastUsed.set(r.companyId, r.auditorId);
-    }
-  }
-  return companies.map((co) => ({
-    companyId: co.id,
-    auditorId: lastUsed.get(co.id) ?? byEmail.get(seedDefaults[co.code] ?? "") ?? null,
-  }));
-}
-
 export interface PublishInput {
   status: CycleStatus;
   startDate: Date;

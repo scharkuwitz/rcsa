@@ -74,5 +74,5 @@ export const columnsSchema = z.strictObject({
 
 export const companiesSchema = z.strictObject({
   revision,
-  companies: z.array(z.strictObject({ companyId: id, auditorId: id.nullable() })).max(1000),
+  companyIds: z.array(id).max(1000),
 });

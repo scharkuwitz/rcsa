@@ -65,7 +65,7 @@ async function publishCycle(request: APIRequestContext, title: string, topMin = 
   const cc = cycle.companies.find((c: { companyName: string }) => c.companyName === COMPANY);
   const put = await request.put(`/api/cycles/${id}/companies`, {
     data: {
-      companies: [{ companyId: cc.companyId, auditorId: cc.auditorId }],
+      companyIds: [cc.companyId],
       revision: cycle.companiesRevision,
     },
   });

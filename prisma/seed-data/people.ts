@@ -31,20 +31,7 @@ export const companies: CompanySeed[] = [
   { code: "suu", name: "Сүү ХК", shortName: "Сүү" },
 ];
 
-// Default auditor per company (used as the default in the cycle setup wizard).
-export const auditorCompanies: Record<number, string[]> = {
-  1: ["khan_altai", "khan_urnud", "tsen_gazar", "nitrosibir", "suu"],
-  2: ["top_buleg", "max_impex"],
-  3: ["arj_capital", "max_road", "top_oil", "max_urguu"],
-  4: ["master_foods", "max_lodging", "max_hotels"],
-  5: ["max_center", "max_khuns", "max_exim"],
-};
+export const auditorCount = 5;
 
 export const auditorEmail = (n: number) => `auditor${n}@max.test`;
 export const riskManagerEmail = (companyCode: string) => `rm.${companyCode}@max.test`;
-
-export const defaultAuditorEmailByCompany: Record<string, string> = Object.fromEntries(
-  Object.entries(auditorCompanies).flatMap(([n, codes]) =>
-    codes.map((code) => [code, auditorEmail(Number(n))]),
-  ),
-);

@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { mn } from "@/lib/i18n/mn";
-import { defaultAuditorEmailByCompany } from "../../prisma/seed-data/people";
 import {
   assertCanClose,
   assertCompanyChangeAllowed,
@@ -12,7 +11,6 @@ import {
   assertPublishable,
   datesInOrder,
   mergeColumns,
-  suggestAuditors,
   validateColumns,
   type ColumnInput,
   type ColumnOption,
@@ -73,9 +71,9 @@ function columnsRevision(columns: readonly ColumnSpec[]): string {
   );
 }
 
-/** Of the company set and its auditors. */
-function companiesRevision(rows: readonly { companyId: string; auditorId: string | null }[]) {
-  return revisionOf(rows.map((r) => `${r.companyId}:${r.auditorId ?? ""}`).sort());
+/** Of the company set. */
+function companiesRevision(rows: readonly { companyId: string }[]) {
+  return revisionOf(rows.map((r) => r.companyId).sort());
 }
 
 /** Of the basic info fields. */
@@ -100,7 +98,7 @@ function infoRevision(c: {
 function cycleRevision(
   info: Parameters<typeof infoRevision>[0],
   columns: readonly ColumnSpec[],
-  companies: readonly { companyId: string; auditorId: string | null }[],
+  companies: readonly { companyId: string }[],
 ): string {
   return revisionOf([infoRevision(info), columnsRevision(columns), companiesRevision(companies)]);
 }
@@ -211,10 +209,6 @@ export interface CycleDetail {
     id: string;
     companyId: string;
     companyName: string;
-    auditorId: string | null;
-    auditorName: string | null;
-    /** False when the assigned auditor has since been deactivated (the assignment is kept). */
-    auditorActive: boolean;
     status: string;
     openedAt: string | null;
   }[];
@@ -235,21 +229,11 @@ export async function getCycle(id: string): Promise<CycleDetail> {
         where: { cycleId: id },
         orderBy: { order: "asc" },
       });
-      const rows = await tx.cycleCompany.findMany({
+      const companies = await tx.cycleCompany.findMany({
         where: { cycleId: id },
         include: { company: true },
         orderBy: { company: { order: "asc" } },
       });
-      const auditorIds = [...new Set(rows.flatMap((r) => (r.auditorId ? [r.auditorId] : [])))];
-      const auditors = await tx.user.findMany({
-        where: { id: { in: auditorIds } },
-        select: { id: true, fullName: true, isActive: true },
-      });
-      const byId = new Map(auditors.map((a) => [a.id, a]));
-      const companies = rows.map((r) => ({
-        ...r,
-        auditor: r.auditorId ? (byId.get(r.auditorId) ?? null) : null,
-      }));
       return { ...cycle, columns, companies };
     },
     { isolationLevel: "RepeatableRead" },
@@ -278,9 +262,6 @@ export async function getCycle(id: string): Promise<CycleDetail> {
       id: cc.id,
       companyId: cc.companyId,
       companyName: cc.company.name,
-      auditorId: cc.auditorId,
-      auditorName: cc.auditor?.fullName ?? null,
-      auditorActive: cc.auditor?.isActive ?? true,
       status: cc.status,
       openedAt: cc.openedAt?.toISOString() ?? null,
     })),
@@ -295,14 +276,6 @@ export function listActiveCompanies() {
   });
 }
 
-export function listActiveAuditors() {
-  return db.user.findMany({
-    where: { isActive: true, role: { code: "group_auditor" } },
-    orderBy: { fullName: "asc" },
-    select: { id: true, fullName: true, email: true },
-  });
-}
-
 /** Lookup rows of one kind, keyed by code (labels, descriptions, icons for status chips). */
 export async function getLookups(kind: string) {
   const rows = await db.lookup.findMany({ where: { kind }, orderBy: { order: "asc" } });
@@ -312,24 +285,6 @@ export async function getLookups(kind: string) {
       { code: r.code, label: r.label, description: r.description, icon: r.icon, color: r.color },
     ]),
   );
-}
-
-/** Suggested auditors for a new cycle's companies (see suggestAuditors). */
-async function defaultAuditors(tx: Tx): Promise<{ companyId: string; auditorId: string | null }[]> {
-  // One after another: a transaction is a single connection, which cannot run queries in parallel (#4).
-  const companies = await tx.company.findMany({
-    where: { isActive: true },
-    orderBy: { order: "asc" },
-  });
-  const auditors = await tx.user.findMany({
-    where: { isActive: true, role: { code: "group_auditor" } },
-  });
-  const recent = await tx.cycleCompany.findMany({
-    where: { auditorId: { not: null } },
-    orderBy: [{ cycle: { createdAt: "desc" } }, { cycleId: "desc" }],
-    select: { companyId: true, auditorId: true },
-  });
-  return suggestAuditors(companies, auditors, recent, defaultAuditorEmailByCompany);
 }
 
 // ---------- writes ----------
@@ -351,7 +306,7 @@ function assertDates(startDate: Date, dueDate: Date) {
 
 /**
  * Creates a draft: copies the default columns, pins the current reference version, and selects
- * every active company with its suggested auditor (the auditor narrows it down in the wizard).
+ * every active company (the auditor narrows it down in the wizard).
  */
 export async function createCycle(user: AuthUser, input: CycleInfoInput): Promise<{ id: string }> {
   const startDate = fromDateString(input.startDate);
@@ -360,7 +315,10 @@ export async function createCycle(user: AuthUser, input: CycleInfoInput): Promis
   return db.$transaction(async (tx) => {
     const ref = await tx.refVersion.findFirst({ where: { isCurrent: true } });
     if (!ref) throw new HttpError(409, "No current reference version", mn.errors.conflict);
-    const companies = await defaultAuditors(tx);
+    const companies = await tx.company.findMany({
+      where: { isActive: true },
+      select: { id: true },
+    });
     const cycle = await tx.riskCycle.create({
       data: {
         year: input.year,
@@ -387,7 +345,9 @@ export async function createCycle(user: AuthUser, input: CycleInfoInput): Promis
             })),
           },
         },
-        companies: { createMany: { data: companies.map((c) => ({ ...c, status: "draft" })) } },
+        companies: {
+          createMany: { data: companies.map((c) => ({ companyId: c.id, status: "draft" })) },
+        },
       },
     });
     await audit(tx, user, { entityId: cycle.id, action: "create", toStatus: "draft" });
@@ -484,23 +444,14 @@ export async function replaceColumns(
   });
 }
 
-export interface CompanyAssignment {
-  companyId: string;
-  auditorId: string | null;
-}
-
-/**
- * Sets the participating companies and their auditors. While draft the set may change; once open
- * only auditors may change; a closed cycle refuses.
- */
+/** Sets the participating companies. Only a draft's set may change. */
 export async function replaceCompanies(
   user: AuthUser,
   id: string,
-  input: CompanyAssignment[],
+  ids: string[],
   revision: string,
 ): Promise<void> {
   const v = mn.cycles.validation;
-  const ids = input.map((c) => c.companyId);
   if (new Set(ids).size !== ids.length) {
     throw new HttpError(400, "Duplicate company", mn.errors.invalidInput, [v.duplicateCompany]);
   }
@@ -521,38 +472,13 @@ export async function replaceCompanies(
         throw new HttpError(400, "Unknown company", mn.errors.invalidInput, [v.unknownCompany]);
       }
     }
-    // Only newly assigned auditors must be active: keeping an assignment whose auditor has since
-    // been deactivated must not block saving the rest of the tab.
-    const assigned = new Map(current.map((c) => [c.companyId, c.auditorId]));
-    const auditorIds = [
-      ...new Set(
-        input
-          .filter((c) => c.auditorId !== null && assigned.get(c.companyId) !== c.auditorId)
-          .map((c) => c.auditorId as string),
-      ),
-    ];
-    if (auditorIds.length) {
-      const found = await tx.user.count({
-        where: { id: { in: auditorIds }, isActive: true, role: { code: "group_auditor" } },
-      });
-      if (found !== auditorIds.length) {
-        throw new HttpError(400, "Unknown auditor", mn.errors.invalidInput, [v.unknownAuditor]);
-      }
-    }
     const keep = new Set(ids);
     const removed = current.filter((c) => !keep.has(c.companyId)).map((c) => c.id);
     if (removed.length) await tx.cycleCompany.deleteMany({ where: { id: { in: removed } } });
-    for (const c of input) {
-      if (currentIds.has(c.companyId)) {
-        await tx.cycleCompany.update({
-          where: { cycleId_companyId: { cycleId: id, companyId: c.companyId } },
-          data: { auditorId: c.auditorId },
-        });
-      } else {
-        await tx.cycleCompany.create({
-          data: { cycleId: id, companyId: c.companyId, auditorId: c.auditorId, status: "draft" },
-        });
-      }
+    if (added.length) {
+      await tx.cycleCompany.createMany({
+        data: added.map((companyId) => ({ cycleId: id, companyId, status: "draft" })),
+      });
     }
     await audit(tx, user, { entityId: id, action: "update", comment: "companies" });
   });
