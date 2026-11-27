@@ -7,7 +7,6 @@ import {
   assertPublishable,
   mergeColumns,
   publishErrors,
-  suggestAuditors,
   validateColumns,
   type ColumnInput,
   type ColumnSpec,
@@ -75,7 +74,7 @@ describe("freeze rules by cycle status", () => {
     expect(statusOf(() => assertInfoEditable("closed", ["note"]))).toBe(409);
   });
 
-  it("the company set may change only while draft; auditors alone may change while open", () => {
+  it("the company set may change only while draft", () => {
     expect(statusOf(() => assertCompanyChangeAllowed("draft", ["a"], ["b", "c"]))).toBeNull();
     expect(statusOf(() => assertCompanyChangeAllowed("open", ["a", "b"], ["b", "a"]))).toBeNull();
     expect(statusOf(() => assertCompanyChangeAllowed("open", ["a", "b"], ["a"]))).toBe(409);
@@ -324,45 +323,6 @@ describe("request schemas", () => {
     });
     expect(updateCycleSchema.safeParse({ note: "x" }).success).toBe(false); // revision required
     expect(updateCycleSchema.safeParse({ refVersionId: "x" }).success).toBe(false);
-  });
-});
-
-describe("suggested auditors for a new cycle", () => {
-  const companies = [
-    { id: "c1", code: "khan_altai" },
-    { id: "c2", code: "suu" },
-    { id: "c3", code: "unknown" },
-  ];
-  const auditors = [
-    { id: "a1", email: "auditor1@max.test" },
-    { id: "a2", email: "auditor2@max.test" },
-  ];
-  const seed = { khan_altai: "auditor1@max.test", suu: "auditor1@max.test" };
-
-  it("falls back to the seeded mapping, else none", () => {
-    expect(suggestAuditors(companies, auditors, [], seed)).toEqual([
-      { companyId: "c1", auditorId: "a1" },
-      { companyId: "c2", auditorId: "a1" },
-      { companyId: "c3", auditorId: null },
-    ]);
-  });
-
-  it("prefers the newest earlier assignment and skips inactive auditors", () => {
-    const recent = [
-      { companyId: "c1", auditorId: "gone" }, // newest, but no longer an active auditor
-      { companyId: "c1", auditorId: "a2" },
-      { companyId: "c1", auditorId: "a1" }, // older
-      { companyId: "c3", auditorId: "a2" },
-    ];
-    expect(suggestAuditors(companies, auditors, recent, seed)).toEqual([
-      { companyId: "c1", auditorId: "a2" },
-      { companyId: "c2", auditorId: "a1" },
-      { companyId: "c3", auditorId: "a2" },
-    ]);
-  });
-
-  it("ignores a seeded email that is not an active auditor", () => {
-    expect(suggestAuditors(companies, [auditors[1]], [], seed)[0].auditorId).toBeNull();
   });
 });
 

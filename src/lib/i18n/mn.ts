@@ -83,7 +83,7 @@ export const mn = {
     },
     frozen: "Цикл нийтлэгдсэн тул энэ хэсгийг өөрчлөх боломжгүй",
     closedReadOnly: "Цикл хаагдсан тул засах боломжгүй",
-    openEditable: "Нийтэлсний дараа зөвхөн дуусах огноо, тэмдэглэл, аудиторыг өөрчилж болно",
+    openEditable: "Нийтэлсний дараа зөвхөн дуусах огноо, тэмдэглэлийг өөрчилж болно",
     unsaved: "Хадгалаагүй өөрчлөлт байна. Нийтлэхээс өмнө хадгална уу",
     unsavedClose: "Хадгалаагүй өөрчлөлт байна. Хаахаас өмнө хадгална уу",
     changedElsewhere:
@@ -119,9 +119,6 @@ export const mn = {
     companiesTab: {
       include: "Оролцох",
       company: "Компани",
-      auditor: "Аудитор",
-      noAuditor: "Сонгоогүй",
-      inactive: "идэвхгүй",
       selectAll: "Бүгдийг сонгох",
       selectNone: "Бүгдийг болих",
       selected: "Сонгосон",
@@ -143,7 +140,6 @@ export const mn = {
       badCustomType: (label: string) => `"${label}" нэмэлт баганын төрөл буруу байна`,
       disabledRequired: (label: string) => `"${label}" идэвхгүй багана заавал байж болохгүй`,
       unknownCompany: "Олдоогүй эсвэл идэвхгүй компани сонгосон байна",
-      unknownAuditor: "Олдоогүй эсвэл идэвхгүй аудитор сонгосон байна",
       duplicateCompany: "Компани давхардсан байна",
       companySetFrozen: "Нийтлэгдсэн циклийн компанийн жагсаалтыг өөрчлөх боломжгүй",
       fieldFrozen: (field: string) => `Нийтлэгдсэн циклийн "${field}" талбарыг өөрчлөх боломжгүй`,

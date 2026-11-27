@@ -45,10 +45,9 @@ model User {
 
   role           Role           @relation(fields: [roleId], references: [id])
   company        Company?       @relation(fields: [companyId], references: [id])
-  createdCycles  RiskCycle[]
-  assignedCycles CycleCompany[]
-  updatedItems   RiskItem[]
-  auditLogs      AuditLog[]
+  createdCycles RiskCycle[]
+  updatedItems  RiskItem[]
+  auditLogs     AuditLog[]
 
   @@index([roleId])
   @@index([companyId])
@@ -209,7 +208,6 @@ model CycleCompany {
   id          String    @id @default(cuid())
   cycleId     String    @map("cycle_id")
   companyId   String    @map("company_id")
-  auditorId   String?   @map("auditor_id")
   status      String    @default("draft") // draft | open | in_progress | sent (returned | approved reserved)
   openedAt    DateTime? @map("opened_at")
   submittedAt DateTime? @map("submitted_at")
@@ -218,11 +216,9 @@ model CycleCompany {
 
   cycle   RiskCycle  @relation(fields: [cycleId], references: [id], onDelete: Cascade)
   company Company    @relation(fields: [companyId], references: [id])
-  auditor User?      @relation(fields: [auditorId], references: [id])
   items   RiskItem[]
 
   @@unique([cycleId, companyId])
-  @@index([auditorId])
   @@map("cycle_companies")
 }
 

@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/format";
 import { mn } from "@/lib/i18n/mn";
 import type { CycleDetail } from "@/server/cycles";
 import { StatusChip, type LookupView } from "../status-chip";
-import { CompaniesEditor, type AuditorOption, type CompanyOption } from "./companies-editor";
+import { CompaniesEditor, type CompanyOption } from "./companies-editor";
 import { ColumnsEditor } from "./columns-editor";
 import { CycleInfoForm } from "./cycle-info-form";
 import {
@@ -31,14 +31,12 @@ type Action = "publish" | "close" | "delete";
 export function CycleWizard({
   initial,
   companies,
-  auditors,
   cycleStatus,
   companyStatus,
   sections,
 }: {
   initial: CycleDetail;
   companies: CompanyOption[];
-  auditors: AuditorOption[];
   cycleStatus: Record<string, LookupView>;
   companyStatus: Record<string, LookupView>;
   sections: Record<string, LookupView>;
@@ -348,7 +346,6 @@ export function CycleWizard({
             key={keys.companies}
             cycle={cycle}
             companies={companies}
-            auditors={auditors}
             companyStatus={companyStatus}
             onSaved={(c) => onSaved("companies", c)}
             onDirtyChange={(d) => markDirty("companies", d)}
