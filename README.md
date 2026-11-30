@@ -71,3 +71,7 @@ one backend instance.
 - Tests create cycles in year 2099 and delete them afterwards.
 - Next.js 16 uses `frontend/src/proxy.ts` (the renamed middleware) only to send visitors without a
   session cookie to `/login`; the backend authorizes every request.
+
+## License
+
+[GNU General Public License v3.0](LICENSE).
