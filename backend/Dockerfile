@@ -8,7 +8,8 @@ COPY pyproject.toml uv.lock ./
 
 FROM base AS runtime
 RUN uv sync --frozen --no-dev --no-install-project
-COPY app ./app
+# Owned by the runtime user so `docker compose watch` can sync code into it.
+COPY --chown=nobody:nogroup app ./app
 COPY migrations ./migrations
 USER nobody
 EXPOSE 8000
