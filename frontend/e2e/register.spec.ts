@@ -288,12 +288,23 @@ test("the auditor's dashboard counts live registers, filters by matrix cell and 
   await expect(page.getByTestId("dashboard-risks").locator("tbody tr")).toHaveCount(1);
   await expect(page.getByTestId("dashboard-risks")).toContainText("API эрсдэл 5");
 
+  // The risk name is a real link (keyboard drill-down).
+  await expect(
+    page.getByTestId("dashboard-risks").getByRole("link", { name: "API эрсдэл 5" }),
+  ).toHaveAttribute("href", `/auditor/cycles/${id}/companies/${ccId}`);
+
   await page.getByRole("button", { name: "Зөвхөн илгээсэн" }).click();
   await expect(page.getByTestId("kpi-total").locator(".v")).toHaveText("0Нийт хэмжээ 0");
 
   await page.getByTestId("dashboard-companies").getByRole("link", { name: COMPANY }).click();
   await expect(page).toHaveURL(new RegExp(`/auditor/cycles/${id}/companies/${ccId}$`));
   await expect(page.locator("[data-item]")).toHaveCount(2);
+
+  // An unknown cycle in the URL is not found, never silently another cycle.
+  // (The shell streams first, so the status stays 200; the not-found page replaces the content.)
+  await page.goto("/auditor?cycle=nope");
+  await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+  await expect(page.getByTestId("kpi-total")).toHaveCount(0);
 });
 
 test("both roles open the reference page from the sidebar", async ({ page }) => {
@@ -305,4 +316,7 @@ test("both roles open the reference page from the sidebar", async ({ page }) => 
   await expect(page.getByTestId("risk-matrix")).toBeVisible();
   await page.getByRole("link", { name: "Архив" }).click();
   await expect(page).toHaveURL(/\/company\/archive$/);
+  // The former list URL still works.
+  await page.goto("/company/cycles");
+  await expect(page).toHaveURL(/\/company$/);
 });

@@ -231,11 +231,15 @@ function Risks({
   );
   const shown = limit ? filtered.slice(0, limit) : filtered;
 
-  // Company × type: Σ level (count) for the types that have any risk.
-  const usedTypes = ref.riskTypes.filter((x) => items.some((i) => i.typeId === x.id));
+  // Company × type: Σ level (count) for the types that have any risk; risks without a type get
+  // their own column so the columns add up to the totals.
+  const usedTypes = ref.riskTypes
+    .filter((x) => items.some((i) => i.typeId === x.id))
+    .map((x) => ({ id: x.id, label: x.label.replace(/ эрсдэл$/, "") }));
+  if (items.some((i) => !i.typeId)) usedTypes.push({ id: "", label: t.untyped });
   const byCompanyType = new Map<string, { n: number; sum: number }>();
   for (const i of items) {
-    const k = `${i.registerId}|${i.typeId}`;
+    const k = `${i.registerId}|${i.typeId ?? ""}`;
     const v = byCompanyType.get(k) ?? { n: 0, sum: 0 };
     v.n += 1;
     v.sum += i.level ?? 0;
@@ -458,7 +462,7 @@ function Risks({
         </div>
       </section>
 
-      {usedTypes.length > 0 && (
+      {items.length > 0 && (
         <section className="card" aria-labelledby="ctype-h">
           <div className="card-head">
             <div>
@@ -478,7 +482,7 @@ function Risks({
                       key={x.id}
                       className="border border-line-2 bg-app px-2 py-1.5 text-[10.5px] leading-tight font-semibold text-ink-2"
                     >
-                      {x.label.replace(/ эрсдэл$/, "")}
+                      {x.label}
                     </th>
                   ))}
                   <th className="border border-line-2 bg-app px-2 py-1.5 text-[10.5px] font-semibold text-ink-2">
@@ -531,7 +535,7 @@ function Risks({
                 <tr className="bg-app font-semibold">
                   <td className="border border-line-2 px-2 py-1.5">{t.col.total}</td>
                   {usedTypes.map((x) => {
-                    const of = items.filter((i) => i.typeId === x.id);
+                    const of = items.filter((i) => (i.typeId ?? "") === x.id);
                     return (
                       <td
                         key={x.id}
@@ -700,7 +704,12 @@ function Risks({
                         <GradeChip refData={ref} grade={i.grade} rank={i.rank} />
                       </td>
                       <td className="max-w-[420px] min-w-56 leading-snug font-medium">
-                        {i.risk || <span className="text-ink-3">—</span>}
+                        <Link
+                          href={registerHref(i.registerId)}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {i.risk || <span className="text-ink-3">—</span>}
+                        </Link>
                         {i.dept && <div className="text-[11.5px] text-ink-3">{i.dept}</div>}
                       </td>
                       <td className="min-w-36 text-[11.5px] text-ink-2">{r?.companyName}</td>

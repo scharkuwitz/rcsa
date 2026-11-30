@@ -1,5 +1,6 @@
 import { CalendarDays } from "lucide-react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Dashboard } from "@/components/dashboard/dashboard";
 import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { mn } from "@/lib/i18n/mn";
@@ -20,9 +21,11 @@ export default async function AuditorHome({ searchParams }: PageProps<"/auditor"
     getLookups(),
   ]);
   const published = cycles.filter((c) => c.status !== "draft");
+  if (wanted !== undefined && !published.some((c) => c.id === wanted)) notFound();
   if (published.length === 0) {
     return (
       <>
+        <RefreshOnReturn />
         <div className="page-head">
           <h1>{mn.dashboard.title}</h1>
         </div>

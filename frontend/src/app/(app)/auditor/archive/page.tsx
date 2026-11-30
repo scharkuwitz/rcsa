@@ -1,5 +1,6 @@
 import { CardGrid, CycleCard } from "@/components/cycle-card";
 import { GradeStack } from "@/components/grade-stack";
+import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { StatusChip } from "@/components/status-chip";
 import { mn } from "@/lib/i18n/mn";
 import { apiGet, getLookups, requirePageUser } from "@/lib/api";
@@ -18,6 +19,7 @@ export default async function AuditorArchive() {
   const t = mn.archive;
   return (
     <>
+      <RefreshOnReturn />
       <div className="page-head">
         <div>
           <h1>{t.title}</h1>
