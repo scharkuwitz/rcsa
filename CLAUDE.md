@@ -1,0 +1,66 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+@frontend/AGENTS.md
+
+RCSA (Risk and Control Self-Assessment): group auditors create yearly risk cycles and send them to
+companies, whose risk managers fill in a risk register that is then submitted. The UI is Mongolian.
+
+## Layout
+
+```
+Caddy :8080 ─ /api/* → backend/  FastAPI + asyncpg (uvicorn :8000) → PostgreSQL 16
+            └ /*     → frontend/ Next.js 16 App Router + React 19 + Tailwind 4 (:3000)
+```
+
+Same origin for the browser: cookie auth, no CORS. Only the backend talks to the database.
+Commands and env vars are in `README.md`; keep that table current when adding either.
+
+## Backend (`backend/app`)
+
+- `main.py` app + `/api/health`, `/api/lookups`; `auth.py` login/logout/me + failed-login throttle;
+  `cycles.py` cycle setup; `registers.py` registers, items, submit.
+- `rules.py` holds the pure rules (cycle status guards, column validation, register status machine,
+  submit validation, scoring); `tests/test_rules.py` covers them. Routes apply them inside a
+  transaction.
+- `http.py`: `HttpError(status, english, mongolian?, details?)` becomes `{error, message, details?}`;
+  every response is `Cache-Control: private, no-store`. Role dependencies (`auditor`, `manager_json`,
+  ...) check the role first, then the CSRF guard (JSON body + same Origin) for writes.
+- `db.py`: one asyncpg pool. **A connection runs one query at a time**: await queries in order,
+  never `asyncio.gather` on one connection. Mutations: `async with db.tx()`, lock the row first
+  (`lock_cycle` FOR UPDATE; `lock_register` = cycle FOR SHARE then register FOR UPDATE), write an
+  `audit_logs` row per change. Ids are cuid-shaped strings from `db.new_id()`; timestamps are naive
+  UTC (TIMESTAMP(3)).
+- Migrations: plain SQL in `backend/migrations`, applied by `app/migrate.py`. Seed data:
+  `app/data/seed.json`; default column template: `app/data/default_columns.json`.
+- Tests: `uv run pytest` (needs the seeded dev DB). They create cycles in year 2099 and delete them.
+
+## Frontend (`frontend/src`)
+
+- Server Components read through `lib/api.ts` (`apiGet`, `requirePageUser`, `getLookups`): it calls
+  `API_INTERNAL_URL` directly with the request's cookie; 401 → `/login?expired=1`, 403/404 → not
+  found. Client components call relative `/api/...` via `lib/api-client.ts`.
+- `lib/types.ts` mirrors the API's JSON shapes; `lib/register.ts` mirrors the completeness rule for
+  display only. `proxy.ts` only redirects visitors without a session cookie.
+- JS-only buttons stay disabled until hydrated (`useHydrated`), or e2e clicks get lost.
+- e2e: `npm run e2e` runs Playwright through Caddy on :8080 (start `docker compose up -d` first).
+
+## Domain rules
+
+- Roles: `group_auditor` sees every cycle and company, never writes items; `risk_manager` sees only
+  their own company's registers and never draft cycles.
+- Cycle `draft → open → closed`. Publish freezes columns, reference version and company set;
+  after that only due date and note change. Close makes every register read-only.
+- Register `draft → open` (publish) `→ in_progress` (first item, same transaction) `→ sent` (submit:
+  ≥1 item, required columns filled, TOP count ≥ top_min; every failure is returned). Sent is read-only.
+- Autosave PATCHes changed fields with the `updatedAt` last seen; a newer row is 409. The server
+  computes level = L×I and rank/grade from the matrix (non-linear lookup).
+- Language: codes and identifiers English; user-visible text Mongolian (`frontend/src/lib/i18n/mn.ts`,
+  `backend/app/mn.py`, labels in DB lookup/ref tables). Tables and columns snake_case; JSON camelCase.
+
+## Conventions
+
+- `appendix/` holds real company data and is git-ignored: never commit or publish it.
+- Branches are `add-feature-<slug>` or `fix-<slug>`, merged into `main` through PRs on `origin`.
+  Never put milestone numbers (M1…) in branch names, commits or PRs.

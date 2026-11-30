@@ -16,5 +16,17 @@ services:
       timeout: 3s
       retries: 10
 
+  # The single entry point: http://localhost:8080. In development it forwards to uvicorn (:8000)
+  # and `next dev` (:3000) running on the host.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   rcsa_pgdata:

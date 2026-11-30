@@ -1,68 +1,85 @@
 # RCSA
 
-Risk and Control Self-Assessment system (Next.js + Prisma + PostgreSQL).
+Risk and Control Self-Assessment system: a FastAPI backend, a Next.js frontend and PostgreSQL,
+with Caddy in front of both.
+
+```
+browser → Caddy :8080 ─ /api/* → backend/  (FastAPI + asyncpg, uvicorn :8000) → PostgreSQL :5432
+                      └ /*     → frontend/ (Next.js, :3000)
+```
+
+The browser only ever talks to Caddy, so the API is same-origin (`fetch("/api/...")`, cookie auth,
+no CORS). Only the backend touches the database.
 
 ## Run locally
 
+Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 24.
+
 ```bash
-cp .env.example .env        # set JWT_SECRET (see below) and SEED_PASSWORD (max 72 bytes)
-docker compose up -d db     # PostgreSQL 16 on localhost:5432
-npm install                 # also runs `prisma generate`
-npm run db:migrate          # create the tables
-npm run db:seed             # roles, lookups, reference data, 17 companies, 22 users
-npm run dev                 # http://localhost:3000
+cp .env.example .env                    # set JWT_SECRET and SEED_PASSWORD (max 72 bytes)
+docker compose up -d                    # PostgreSQL on :5432 and Caddy on :8080
+
+cd backend
+uv sync
+uv run python -m app.migrate            # apply migrations/*.sql
+uv run python -m app.seed               # roles, lookups, reference data, 17 companies, 22 users
+uv run uvicorn app.main:app --reload --port 8000
+
+cd frontend                             # in a second terminal
+npm install
+npm run dev                             # :3000
 ```
 
-Generate a signing key with `openssl rand -base64 48` (the app refuses the placeholder and anything
-under 32 characters).
+Open http://localhost:8080. Generate a signing key with `openssl rand -base64 48` (the backend
+refuses the placeholder and anything under 32 characters).
 
 Sign in with a seeded user and the `SEED_PASSWORD` from `.env`:
 
 - Auditors: `auditor1@max.test` … `auditor5@max.test`
 - Risk managers: `rm.<company code>@max.test` (for example `rm.max_impex@max.test`)
 
-Health check: `GET http://localhost:3000/api/health` → `{"ok":true,"db":true}`
+Health check: `GET http://localhost:8080/api/health` → `{"ok":true,"db":true}`. API docs:
+http://localhost:8080/api/docs.
 
 ## Commands
 
-| Command                                           | What it does                                                                               |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `npm run dev`                                     | Start the dev server on port 3000                                                          |
-| `npm run build`                                   | Production build                                                                           |
-| `npm start`                                       | Serve the production build                                                                 |
-| `npm run lint`                                    | ESLint                                                                                     |
-| `npm run typecheck`                               | Generate Next route types, then `tsc --noEmit`                                             |
-| `npm run format`                                  | Prettier, write changes (`format:check` only checks)                                       |
-| `npm test`                                        | Vitest unit tests, no database needed                                                      |
-| `npm run test:db`                                 | Vitest tests that need the dev database (seed, cycles, registers); they remove their data  |
-| `npm run e2e`                                     | Playwright tests; starts `npm run dev` itself, needs the seeded dev DB, removes its cycles |
-| `npm run db:migrate`                              | Apply schema changes and create a new migration (`prisma migrate dev`)                     |
-| `npm run db:seed`                                 | Run the idempotent seed; existing users keep their password hash                           |
-| `npm run db:reset`                                | **Destructive:** drop the dev DB, re-apply all migrations and re-seed with `SEED_PASSWORD` |
-| `npm run db:generate`                             | Regenerate the Prisma client into `src/generated/prisma`                                   |
-| `docker compose up -d db` / `docker compose down` | Start / stop the local PostgreSQL (data stays in the `rcsa_pgdata` volume)                 |
+| Where       | Command                                        | What it does                                                                       |
+| ----------- | ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| root        | `docker compose up -d` / `docker compose down` | Start / stop PostgreSQL and Caddy (data stays in the `rcsa_pgdata` volume)         |
+| `backend/`  | `uv run uvicorn app.main:app --reload --port 8000` | API dev server                                                                 |
+| `backend/`  | `uv run python -m app.migrate`                 | Apply new `migrations/*.sql` (each runs once; tracked in `schema_migrations`)      |
+| `backend/`  | `uv run python -m app.seed`                    | Idempotent seed; existing users keep their password hash                           |
+| `backend/`  | `uv run pytest`                                | Rule unit tests + API tests against the seeded dev DB (they delete their 2099 data) |
+| `backend/`  | `uv run ruff check .` / `uv run ruff format .` | Lint / format                                                                      |
+| `frontend/` | `npm run dev`                                  | Next.js dev server on :3000                                                        |
+| `frontend/` | `npm run build` / `npm start`                  | Production build (standalone) / serve it                                           |
+| `frontend/` | `npm run lint` · `npm run typecheck`           | ESLint · route types + `tsc --noEmit`                                              |
+| `frontend/` | `npm run format` / `npm run format:check`      | Prettier                                                                           |
+| `frontend/` | `npm run e2e`                                  | Playwright through Caddy (:8080); starts or reuses uvicorn and `next dev`          |
 
-`db:reset` wipes all data, so use it on the local dev database only. If you change `SEED_PASSWORD` after the
-first seed, run `db:reset`: the seed only sets a password hash when it creates a user.
+Schema changes: add the next numbered `backend/migrations/NNN_name.sql` and run `app.migrate`.
+To start over in development only: `docker compose down -v`, then migrate and seed again.
 
-## Production settings
+## Environment
 
-- `SEED_PASSWORD`: not the placeholder (the seed refuses it). The seed only sets a hash when it creates
-  a user, so to rotate the password of an already seeded database, update `users.password_hash` with a
-  bcrypt hash of the new password (or, in development only, run `db:reset`).
-- `JWT_SECRET`: random, 32+ characters (`openssl rand -base64 48`).
-- `PUBLIC_ORIGIN`: the exact public origin, for example `https://rcsa.example.com`. Login, logout
-  and every write endpoint refuse browser requests from any other origin.
-- `TRUST_PROXY=1`: only behind a reverse proxy that overwrites `X-Forwarded-For`, `-Host` and
-  `-Proto`. It adds a per-client-IP login budget.
-- Failed-login throttling is in memory and per process (10 attempts per email per 15 minutes).
-  Run a single instance, or move the counters to a shared store first.
+Both apps read the repo-root `.env` in development.
+
+| Variable           | Used by  | Meaning                                                                       |
+| ------------------ | -------- | ----------------------------------------------------------------------------- |
+| `DATABASE_URL`     | backend, e2e cleanup | PostgreSQL connection string                                      |
+| `JWT_SECRET`       | backend  | Session signing key, random, 32+ characters                                   |
+| `SEED_PASSWORD`    | seed, tests | Password of every seeded user (set only when a user is created)            |
+| `API_INTERNAL_URL` | frontend | Where server components reach the backend directly (default `http://localhost:8000`) |
+| `PUBLIC_ORIGIN`    | backend  | Production: the exact public origin; writes from any other Origin get 403     |
+| `COOKIE_SECURE`    | backend  | Production over HTTPS: `1` marks the session cookie Secure                    |
+
+Failed-login throttling is in memory and per process (10 attempts per email per 15 minutes): run
+one backend instance.
 
 ## Notes
 
 - `appendix/` holds real company risk data and is git-ignored.
-- Work happens on `add-feature-*` branches merged into `main` through pull requests.
-- Test data: `test:db` and `e2e` create cycles (with registers and items) in the dev database (year 2099) and delete exactly
-  the ones they created when each test ends.
-- Next.js 16 uses `src/proxy.ts` (the renamed middleware) for redirects; real authorization is in
-  `src/server/auth.ts` and the route handlers.
+- Work happens on `add-feature-*` / `fix-*` branches merged into `main` through pull requests.
+- Tests create cycles in year 2099 and delete them afterwards.
+- Next.js 16 uses `frontend/src/proxy.ts` (the renamed middleware) only to send visitors without a
+  session cookie to `/login`; the backend authorizes every request.

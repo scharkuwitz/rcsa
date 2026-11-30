@@ -1,0 +1,194 @@
+// Shapes of the backend's JSON responses (backend/app/*.py). Keep in step with the API.
+
+export type RoleCode = "group_auditor" | "risk_manager";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: RoleCode;
+  companyId: string | null;
+}
+
+export const homePathFor = (role: RoleCode) => (role === "group_auditor" ? "/auditor" : "/company");
+
+export interface LookupView {
+  code: string;
+  label: string;
+  description: string | null;
+  icon: string | null;
+  color: string | null;
+}
+export type LookupMap = Record<string, LookupView>;
+export type Lookups = Record<"cycle_status" | "cycle_company_status" | "column_section", LookupMap>;
+
+// ---------- cycles ----------
+
+export type CycleStatus = "draft" | "open" | "closed";
+export type ColumnSection = "definition" | "assessment" | "response" | "custom";
+export type ColumnDataType =
+  "text" | "longtext" | "number" | "date" | "select" | "boolean" | "ref" | "score" | "computed";
+
+/** Data types a custom column may use (ref, score and computed belong to system columns). */
+export const CUSTOM_DATA_TYPES = [
+  "text",
+  "longtext",
+  "number",
+  "date",
+  "select",
+  "boolean",
+] as const;
+
+export interface ColumnOption {
+  code: string;
+  label: string;
+}
+
+export interface ColumnSpec {
+  key: string;
+  label: string;
+  section: ColumnSection;
+  dataType: ColumnDataType;
+  isRequired: boolean;
+  isEnabled: boolean;
+  isSystem: boolean;
+  isLocked: boolean;
+  options: ColumnOption[] | null;
+  help: string | null;
+}
+
+/** What the client sends per column; system columns only contribute the toggles. */
+export interface ColumnInput {
+  key: string;
+  label: string;
+  dataType: string;
+  isRequired: boolean;
+  isEnabled: boolean;
+  options?: ColumnOption[] | null;
+  help?: string | null;
+}
+
+export type InfoField = "year" | "title" | "startDate" | "dueDate" | "topMin" | "note";
+
+export interface CycleListItem {
+  id: string;
+  year: number;
+  title: string;
+  status: CycleStatus;
+  startDate: string;
+  dueDate: string;
+  sentAt: string | null;
+  closedAt: string | null;
+  companyCount: number;
+  companiesByStatus: Record<string, number>;
+}
+
+export interface CycleDetail {
+  id: string;
+  year: number;
+  title: string;
+  status: CycleStatus;
+  startDate: string;
+  dueDate: string;
+  topMin: number;
+  note: string | null;
+  refVersion: { id: string; name: string };
+  sentAt: string | null;
+  closedAt: string | null;
+  createdAt: string;
+  columns: (ColumnSpec & { id: string; order: number })[];
+  infoRevision: string;
+  columnsRevision: string;
+  companiesRevision: string;
+  revision: string;
+  companies: {
+    id: string;
+    companyId: string;
+    companyName: string;
+    status: string;
+    openedAt: string | null;
+  }[];
+}
+
+export interface CompanyOption {
+  id: string;
+  code: string;
+  name: string;
+  shortName: string;
+}
+
+// ---------- registers ----------
+
+export interface ItemValues {
+  dept: string;
+  typeId: string | null;
+  risk: string;
+  cause: string;
+  description: string;
+  currentControl: string;
+  likelihood: number | null;
+  impact: number | null;
+  responseTypeId: string | null;
+  action: string;
+  owner: string;
+  dueDate: string | null;
+  isTop: boolean;
+  customValues: Record<string, unknown>;
+}
+
+export interface RegisterItem extends ItemValues {
+  id: string;
+  seq: number;
+  level: number | null;
+  rank: number | null;
+  grade: string | null;
+  updatedAt: string;
+}
+
+export interface RefData {
+  riskTypes: { id: string; code: string; label: string; description: string }[];
+  responseTypes: { id: string; code: string; label: string; description: string }[];
+  scales: { kind: string; score: number; label: string; description: string }[];
+  matrixCells: { likelihood: number; impact: number; rank: number; gradeCode: string }[];
+  grades: { code: string; label: string; description: string; color: string }[];
+}
+
+export interface RegisterData {
+  id: string;
+  status: string;
+  companyId: string;
+  companyName: string;
+  openedAt: string | null;
+  submittedAt: string | null;
+  cycle: {
+    id: string;
+    title: string;
+    year: number;
+    status: CycleStatus;
+    dueDate: string;
+    topMin: number;
+  };
+  columns: ColumnSpec[];
+  items: RegisterItem[];
+  ref: RefData;
+  overdue: boolean;
+  writable: boolean;
+  revision: string;
+}
+
+export interface CompanyCycleCard {
+  id: string;
+  cycleId: string;
+  cycleTitle: string;
+  year: number;
+  cycleStatus: CycleStatus;
+  companyName: string;
+  status: string;
+  dueDate: string;
+  topMin: number;
+  topCount: number;
+  itemCount: number;
+  openedAt: string | null;
+  submittedAt: string | null;
+  overdue: boolean;
+}
