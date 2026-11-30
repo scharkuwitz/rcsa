@@ -17,7 +17,7 @@ export default async function CompanyRegisterPage({ params }: PageProps<"/compan
         mode="company"
         companyStatus={companyStatus}
         sections={sections}
-        backHref="/company/cycles"
+        backHref="/company"
         backLabel={mn.register.back}
       />
     </>

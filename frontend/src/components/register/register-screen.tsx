@@ -1,6 +1,6 @@
 "use client";
 
-import { RefreshCw, Star } from "lucide-react";
+import { RefreshCw, Send, Star } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -13,7 +13,7 @@ import { missingColumns } from "@/lib/register";
 import { ConfirmDialog, ErrorBox, Notice, primaryButton, secondaryButton } from "../cycles/ui";
 import { StatusChip, type LookupView } from "../status-chip";
 import { applyChange, ItemAutosave, type ItemChange } from "./autosave";
-import { GradeChip } from "./grade";
+import { GRADE_ORDER, GradeChip, GradeDot } from "./grade";
 import { ItemDrawer } from "./item-drawer";
 import { OverdueBadge } from "./badges";
 
@@ -126,6 +126,8 @@ function RegisterView({
     sort === "rank" ? (b.rank ?? 0) - (a.rank ?? 0) || a.seq - b.seq : a.seq - b.seq,
   );
   const hasDept = initial.columns.some((c) => c.key === "dept");
+  const byGrade: Record<string, number> = {};
+  for (const i of items) if (i.grade) byGrade[i.grade] = (byGrade[i.grade] ?? 0) + 1;
   const typeLabel = new Map(initial.ref.riskTypes.map((t) => [t.id, t.label]));
 
   function change(id: string, c: ItemChange) {
@@ -200,41 +202,38 @@ function RegisterView({
 
   return (
     <div className={`flex flex-col gap-4 ${selected ? "xl:pr-[36rem]" : ""}`}>
-      <Link href={backHref} className="w-fit text-sm text-neutral-600 hover:underline">
-        ← {backLabel}
-      </Link>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="page-head">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">
-            {initial.cycle.title} · {initial.companyName}
-          </h1>
-          <div className="flex flex-wrap items-center gap-3 text-sm text-neutral-700">
+          <Link href={backHref} className="crumb-link w-fit">
+            ← {backLabel}
+          </Link>
+          <h1>{initial.cycle.title}</h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
+            <span className="font-medium text-ink-2">{initial.companyName}</span>
             <span data-testid="register-status">
               <StatusChip lookup={companyStatus[status]} code={status} />
             </span>
-            <span>
-              {mn.register.dueDate}: {initial.cycle.dueDate}
-            </span>
             {initial.overdue && status !== "sent" && <OverdueBadge />}
-            <span data-testid="top-count">
-              {mn.register.topCount(topCount, initial.cycle.topMin)}
+            <span>
+              {mn.register.dueDate}: <span className="font-mono">{initial.cycle.dueDate}</span>
             </span>
             {initial.submittedAt && (
               <span>
-                {mn.register.submittedAt}: {formatDateTime(initial.submittedAt)}
+                {mn.register.submittedAt}:{" "}
+                <span className="font-mono">{formatDateTime(initial.submittedAt)}</span>
               </span>
             )}
             {mode === "company" && (
-              <span className="text-xs text-neutral-500" data-testid="save-state">
+              <span className="text-xs" data-testid="save-state">
                 {saveLabel}
               </span>
             )}
           </div>
           {companyStatus[status]?.description && (
-            <p className="text-sm text-neutral-500">{companyStatus[status]?.description}</p>
+            <p className="mt-0!">{companyStatus[status]?.description}</p>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {mode === "auditor" && (
             <button
               type="button"
@@ -242,7 +241,7 @@ function RegisterView({
               onClick={() => router.refresh()}
               disabled={!hydrated}
             >
-              <RefreshCw aria-hidden className="mr-1 inline h-4 w-4" />
+              <RefreshCw aria-hidden className="h-4 w-4" />
               {mn.register.refresh}
             </button>
           )}
@@ -262,6 +261,7 @@ function RegisterView({
                 onClick={() => setConfirm({ kind: "submit" })}
                 disabled={busy || !hydrated}
               >
+                <Send aria-hidden className="h-4 w-4" />
                 {mn.register.submit}
               </button>
             </>
@@ -269,18 +269,41 @@ function RegisterView({
         </div>
       </div>
 
-      {mode === "auditor" && <Notice>{mn.register.readOnlyAuditor}</Notice>}
+      <div className="kpis">
+        <div className="kpi">
+          <div className="k">{mn.dashboard.kpi.total}</div>
+          <div className="v">{items.length}</div>
+        </div>
+        {GRADE_ORDER.map((g) => (
+          <div key={g} className="kpi">
+            <div className="k">
+              <GradeDot refData={initial.ref} code={g} />
+              {g}
+            </div>
+            <div className="v">{byGrade[g] ?? 0}</div>
+          </div>
+        ))}
+        <div className="kpi">
+          <div className="k">{mn.dashboard.kpi.top}</div>
+          <div
+            className={`v ${topCount >= initial.cycle.topMin ? "text-ok" : "text-warn"}`}
+            data-testid="top-count"
+          >
+            {topCount}
+            <small>/{initial.cycle.topMin}</small>
+          </div>
+        </div>
+      </div>
+
+      {mode === "auditor" && <Notice tone="info">{mn.register.readOnlyAuditor}</Notice>}
       {mode === "company" && initial.cycle.status === "closed" && (
-        <Notice>{mn.register.readOnlyClosed}</Notice>
+        <Notice tone="info">{mn.register.readOnlyClosed}</Notice>
       )}
       {mode === "company" && initial.cycle.status !== "closed" && status === "sent" && (
-        <Notice>{mn.register.readOnlySent}</Notice>
+        <Notice tone="ok">{mn.register.readOnlySent}</Notice>
       )}
       {stale && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-        >
+        <div role="alert" className="note note-warn flex flex-wrap items-center gap-3">
           <span>{stale}</span>
           <button
             type="button"
@@ -294,41 +317,41 @@ function RegisterView({
       <ErrorBox error={error} />
 
       {items.length === 0 ? (
-        <p className="text-neutral-600">{mn.register.noItems}</p>
+        <div className="card empty">{mn.register.noItems}</div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-          <table className="w-full text-left text-sm" data-testid="register-table">
-            <thead className="bg-neutral-50 text-neutral-600">
+        <div className="card overflow-x-auto">
+          <table className="tbl" data-testid="register-table">
+            <thead>
               <tr>
-                <th className="px-3 py-2">
+                <th>
                   <button
                     type="button"
                     onClick={() => setSort("seq")}
                     aria-pressed={sort === "seq"}
                     title={mn.register.sortBySeq}
-                    className={sort === "seq" ? "font-semibold text-neutral-900" : ""}
+                    className={`uppercase ${sort === "seq" ? "text-ink" : ""}`}
                   >
                     {t.seq}
                   </button>
                 </th>
-                {hasDept && <th className="px-3 py-2">{t.dept}</th>}
-                <th className="px-3 py-2">{t.type}</th>
-                <th className="px-3 py-2">{t.risk}</th>
-                <th className="px-3 py-2 text-center">{t.likelihood}</th>
-                <th className="px-3 py-2 text-center">{t.impact}</th>
-                <th className="px-3 py-2">
+                {hasDept && <th>{t.dept}</th>}
+                <th>{t.type}</th>
+                <th>{t.risk}</th>
+                <th className="text-center">{t.likelihood}</th>
+                <th className="text-center">{t.impact}</th>
+                <th>
                   <button
                     type="button"
                     onClick={() => setSort("rank")}
                     aria-pressed={sort === "rank"}
                     title={mn.register.sortByRank}
-                    className={sort === "rank" ? "font-semibold text-neutral-900" : ""}
+                    className={`uppercase ${sort === "rank" ? "text-ink" : ""}`}
                   >
                     {t.grade} ↓
                   </button>
                 </th>
-                <th className="px-3 py-2 text-center">{t.top}</th>
-                <th className="px-3 py-2 text-center">{t.done}</th>
+                <th className="text-center">{t.top}</th>
+                <th className="text-center">{t.done}</th>
               </tr>
             </thead>
             <tbody>
@@ -339,16 +362,14 @@ function RegisterView({
                     key={item.id}
                     data-item={item.seq}
                     onClick={() => onSelect(item.id)}
-                    className={`cursor-pointer border-t border-neutral-100 align-top hover:bg-neutral-50 ${
-                      item.id === selectedId ? "bg-blue-50" : ""
-                    }`}
+                    className={`cursor-pointer ${item.id === selectedId ? "bg-pri-soft!" : ""}`}
                   >
-                    <td className="px-3 py-2">
+                    <td>
                       <button
                         type="button"
                         aria-label={mn.register.item(item.seq)}
                         disabled={!hydrated}
-                        className="font-medium text-blue-800 hover:underline"
+                        className="font-mono font-semibold text-pri hover:underline"
                         onClick={(e) => {
                           e.stopPropagation();
                           onSelect(item.id);
@@ -357,17 +378,19 @@ function RegisterView({
                         {item.seq}
                       </button>
                     </td>
-                    {hasDept && <td className="px-3 py-2">{item.dept}</td>}
-                    <td className="px-3 py-2">{typeLabel.get(item.typeId ?? "") ?? ""}</td>
-                    <td className="max-w-md px-3 py-2">
+                    {hasDept && <td className="text-[11.5px] text-ink-2">{item.dept}</td>}
+                    <td className="min-w-32 text-[11.5px] text-ink-2">
+                      {typeLabel.get(item.typeId ?? "") ?? ""}
+                    </td>
+                    <td className="max-w-md min-w-56 font-medium">
                       <span className="line-clamp-2">{item.risk}</span>
                     </td>
-                    <td className="px-3 py-2 text-center">{item.likelihood ?? ""}</td>
-                    <td className="px-3 py-2 text-center">{item.impact ?? ""}</td>
-                    <td className="px-3 py-2">
+                    <td className="text-center font-mono">{item.likelihood ?? ""}</td>
+                    <td className="text-center font-mono">{item.impact ?? ""}</td>
+                    <td>
                       <GradeChip refData={initial.ref} grade={item.grade} rank={item.rank} />
                     </td>
-                    <td className="px-3 py-2 text-center">
+                    <td className="text-center">
                       <button
                         type="button"
                         aria-label={`${mn.register.item(item.seq)}: ${t.top}`}
@@ -381,14 +404,14 @@ function RegisterView({
                       >
                         <Star
                           aria-hidden
-                          className={`h-4 w-4 ${item.isTop ? "fill-yellow-400 text-yellow-600" : "text-neutral-300"}`}
+                          className={`h-4 w-4 ${item.isTop ? "fill-[#d0a21a] text-[#d0a21a]" : "text-line"}`}
                         />
                       </button>
                     </td>
-                    <td className="px-3 py-2 text-center">
+                    <td className="text-center">
                       <span
                         className={`inline-block h-2.5 w-2.5 rounded-full ${
-                          missing.length ? "bg-amber-400" : "bg-green-500"
+                          missing.length ? "bg-grade-m" : "bg-grade-l"
                         }`}
                         title={
                           missing.length

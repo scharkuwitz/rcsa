@@ -174,17 +174,17 @@ export function ColumnsEditor({
   return (
     <div className="flex flex-col gap-4">
       {!editable && <Notice>{mn.cycles.frozen}</Notice>}
-      <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-        <table className="w-full text-left text-sm" data-testid="columns-table">
-          <thead className="bg-neutral-50 text-neutral-600">
+      <div className="card overflow-x-auto">
+        <table className="tbl" data-testid="columns-table">
+          <thead>
             <tr>
-              <th className="px-2 py-2">{t.order}</th>
-              <th className="px-2 py-2">{t.label}</th>
-              <th className="px-2 py-2">{t.section}</th>
-              <th className="px-2 py-2">{t.dataType}</th>
-              <th className="px-2 py-2 text-center">{t.enabled}</th>
-              <th className="px-2 py-2 text-center">{t.required}</th>
-              <th className="px-2 py-2" />
+              <th>{t.order}</th>
+              <th>{t.label}</th>
+              <th>{t.section}</th>
+              <th>{t.dataType}</th>
+              <th className="text-center">{t.enabled}</th>
+              <th className="text-center">{t.required}</th>
+              <th />
             </tr>
           </thead>
           <tbody>
@@ -193,19 +193,17 @@ export function ColumnsEditor({
               return (
                 <tr
                   key={r.key}
-                  className={`border-t border-neutral-100 align-top ${r.isEnabled ? "" : "text-neutral-400"}`}
+                  className={`align-top ${r.isEnabled ? "" : "text-ink-3"}`}
                   data-column={r.key}
                 >
-                  <td className="px-2 py-2 whitespace-nowrap">
-                    <span className="mr-1 inline-block w-5 text-right text-neutral-500">
-                      {i + 1}
-                    </span>
+                  <td className="whitespace-nowrap">
+                    <span className="mr-1 inline-block w-5 text-right text-ink-3">{i + 1}</span>
                     <button
                       type="button"
                       aria-label={`${r.label || r.key}: ${mn.common.moveUp}`}
                       disabled={!canEdit || i === 0}
                       onClick={() => move(i, -1)}
-                      className="rounded p-1 hover:bg-neutral-100 disabled:opacity-30"
+                      className="rounded p-1 hover:bg-app disabled:opacity-30"
                     >
                       <ArrowUp className="h-3.5 w-3.5" />
                     </button>
@@ -214,17 +212,17 @@ export function ColumnsEditor({
                       aria-label={`${r.label || r.key}: ${mn.common.moveDown}`}
                       disabled={!canEdit || i === rows.length - 1}
                       onClick={() => move(i, 1)}
-                      className="rounded p-1 hover:bg-neutral-100 disabled:opacity-30"
+                      className="rounded p-1 hover:bg-app disabled:opacity-30"
                     >
                       <ArrowDown className="h-3.5 w-3.5" />
                     </button>
                   </td>
-                  <td className="px-2 py-2">
+                  <td>
                     {r.isSystem ? (
                       <span className="inline-flex items-center gap-1" title={r.help || undefined}>
                         {r.label}
                         {r.isLocked && (
-                          <Lock aria-label={t.locked} className="h-3.5 w-3.5 text-neutral-500" />
+                          <Lock aria-label={t.locked} className="h-3.5 w-3.5 text-ink-3" />
                         )}
                       </span>
                     ) : (
@@ -238,7 +236,7 @@ export function ColumnsEditor({
                           className={inputClass}
                         />
                         {r.dataType === "select" && (
-                          <label className="flex flex-col gap-1 text-xs text-neutral-600">
+                          <label className="flex flex-col gap-1 text-xs text-ink-2">
                             {t.options} ({t.optionsHint})
                             <textarea
                               rows={3}
@@ -254,12 +252,10 @@ export function ColumnsEditor({
                       </div>
                     )}
                   </td>
-                  <td className="px-2 py-2 text-neutral-600">
-                    {sections[r.section]?.label ?? r.section}
-                  </td>
-                  <td className="px-2 py-2">
+                  <td className="text-ink-2">{sections[r.section]?.label ?? r.section}</td>
+                  <td>
                     {r.isSystem ? (
-                      <span className="text-neutral-600">
+                      <span className="text-ink-2">
                         {computed
                           ? t.computed
                           : t.dataTypes[r.dataType as keyof typeof t.dataTypes]}
@@ -280,7 +276,7 @@ export function ColumnsEditor({
                       </select>
                     )}
                   </td>
-                  <td className="px-2 py-2 text-center">
+                  <td className="text-center">
                     <input
                       type="checkbox"
                       aria-label={`${r.label || r.key}: ${t.enabled}`}
@@ -289,7 +285,7 @@ export function ColumnsEditor({
                       onChange={(e) => update(i, { isEnabled: e.target.checked })}
                     />
                   </td>
-                  <td className="px-2 py-2 text-center">
+                  <td className="text-center">
                     <input
                       type="checkbox"
                       aria-label={`${r.label || r.key}: ${t.required}`}
@@ -298,14 +294,14 @@ export function ColumnsEditor({
                       onChange={(e) => update(i, { isRequired: e.target.checked })}
                     />
                   </td>
-                  <td className="px-2 py-2">
+                  <td>
                     {!r.isSystem && editable && (
                       <button
                         type="button"
                         aria-label={`${r.label || r.key}: ${mn.common.delete}`}
                         disabled={pending}
                         onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                        className="rounded p-1 text-red-700 hover:bg-red-50"
+                        className="rounded p-1 text-bad hover:bg-bad-soft"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -332,7 +328,7 @@ export function ColumnsEditor({
             {pending ? mn.common.saving : mn.common.save}
           </button>
           {saved && (
-            <span className="text-sm text-green-700" role="status">
+            <span className="text-[12.5px] font-medium text-ok" role="status">
               {mn.common.saved}
             </span>
           )}

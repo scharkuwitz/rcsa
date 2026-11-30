@@ -81,6 +81,8 @@ export interface CycleListItem {
   closedAt: string | null;
   companyCount: number;
   companiesByStatus: Record<string, number>;
+  /** Items per grade code ("" for items not scored yet). */
+  itemsByGrade: Record<string, number>;
 }
 
 export interface CycleDetail {
@@ -191,4 +193,56 @@ export interface CompanyCycleCard {
   openedAt: string | null;
   submittedAt: string | null;
   overdue: boolean;
+}
+
+// ---------- dashboard & reference ----------
+
+export interface DashboardRegister {
+  id: string;
+  companyId: string;
+  companyName: string;
+  shortName: string;
+  status: string;
+  openedAt: string | null;
+  submittedAt: string | null;
+  lastItemAt: string | null;
+  overdue: boolean;
+}
+
+export interface DashboardItem {
+  id: string;
+  registerId: string;
+  seq: number;
+  dept: string;
+  typeId: string | null;
+  risk: string;
+  likelihood: number | null;
+  impact: number | null;
+  level: number | null;
+  rank: number | null;
+  grade: string | null;
+  responseTypeId: string | null;
+  owner: string;
+  isTop: boolean;
+}
+
+export interface DashboardData {
+  /** Today in Ulaanbaatar (YYYY-MM-DD), from the server. */
+  today: string;
+  cycle: {
+    id: string;
+    year: number;
+    title: string;
+    status: CycleStatus;
+    startDate: string;
+    dueDate: string;
+    topMin: number;
+  };
+  registers: DashboardRegister[];
+  items: DashboardItem[];
+  ref: RefData;
+}
+
+export interface ReferenceData extends RefData {
+  version: string;
 }

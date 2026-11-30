@@ -213,9 +213,17 @@ async def list_cycles(_: User = Depends(auditor)):
     async with db.tx("repeatable_read") as con:
         cycles = await con.fetch("SELECT * FROM risk_cycles ORDER BY year DESC, created_at DESC")
         counts = await con.fetch("SELECT cycle_id, status, count(*) AS n FROM cycle_companies GROUP BY 1, 2")
+        grades = await con.fetch(
+            """SELECT cc.cycle_id, i.grade, count(*) AS n FROM risk_items i
+               JOIN cycle_companies cc ON cc.id = i.cycle_company_id GROUP BY 1, 2"""
+        )
     by_cycle: dict[str, dict[str, int]] = {}
     for r in counts:
         by_cycle.setdefault(r["cycle_id"], {})[r["status"]] = r["n"]
+    # Items per grade code; unscored items count under "".
+    by_grade: dict[str, dict[str, int]] = {}
+    for r in grades:
+        by_grade.setdefault(r["cycle_id"], {})[r["grade"] or ""] = r["n"]
     return {
         "cycles": [
             {
@@ -229,6 +237,7 @@ async def list_cycles(_: User = Depends(auditor)):
                 "closedAt": db.iso(c["closed_at"]),
                 "companyCount": sum(by_cycle.get(c["id"], {}).values()),
                 "companiesByStatus": by_cycle.get(c["id"], {}),
+                "itemsByGrade": by_grade.get(c["id"], {}),
             }
             for c in cycles
         ]

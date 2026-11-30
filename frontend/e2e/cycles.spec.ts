@@ -58,9 +58,9 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   const title = `E2E цикл ${Date.now()}`;
   await uiLogin(page, AUDITOR);
   await expect(page).toHaveURL(/\/auditor$/);
-  await page.getByRole("link", { name: "Циклүүд" }).first().click();
+  await page.getByRole("link", { name: "Хуваарь ба загвар" }).first().click();
   await expect(page).toHaveURL(/\/auditor\/cycles$/);
-  await page.getByRole("link", { name: "+ Шинэ цикл" }).click();
+  await page.getByRole("link", { name: "Шинэ цикл" }).click();
 
   // Үндсэн мэдээлэл
   await page.getByLabel("Он", { exact: true }).fill("2099");
@@ -122,7 +122,7 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   // ...and Back again restores the list, refreshed: the cycle shows as open with two new companies
   await page.goBack();
   await expect(page).toHaveURL(/\/auditor\/cycles$/);
-  const row = page.getByTestId("cycle-list").getByRole("row").filter({ hasText: title });
+  const row = page.getByTestId("cycle-list").locator("[data-cycle]").filter({ hasText: title });
   await expect(row.locator("[data-status=open]").first()).toHaveText("Нээлттэй");
   await expect(row).toContainText("Шинэ2");
 });
@@ -151,7 +151,7 @@ test("returning to a wizard with Back shows a publish made elsewhere", async ({ 
   const id = await apiCreate(page.request, `E2E буцах ${Date.now()}`);
   await page.goto(`/auditor/cycles/${id}`);
   await expect(page.getByTestId("cycle-status")).toHaveText("Ноорог");
-  await page.getByRole("link", { name: "Циклүүд рүү буцах" }).click();
+  await page.getByRole("link", { name: "Хуваарь ба загвар руу буцах" }).click();
   await expect(page).toHaveURL(/\/auditor\/cycles$/);
   // another auditor's browser publishes it meanwhile
   const { cycle } = await (await page.request.get(`/api/cycles/${id}`)).json();

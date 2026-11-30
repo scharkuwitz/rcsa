@@ -2,12 +2,9 @@ import { CompanyCycles } from "@/components/register/company-cycles";
 import { mn } from "@/lib/i18n/mn";
 import { requirePageUser } from "@/lib/api";
 
+export const metadata = { title: `${mn.nav.myRegisters} | ${mn.appName}` };
+
 export default async function CompanyHome() {
   await requirePageUser("risk_manager");
-  return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold">{mn.nav.companyHome}</h1>
-      <CompanyCycles />
-    </div>
-  );
+  return <CompanyCycles scope="active" />;
 }

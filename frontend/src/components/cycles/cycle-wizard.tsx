@@ -215,20 +215,20 @@ export function CycleWizard({
 
   return (
     <div className="flex flex-col gap-5">
-      <Link href="/auditor/cycles" className="text-sm text-neutral-600 hover:underline">
-        ← {t.back}
-      </Link>
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="page-head">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-semibold">
+          <Link href="/auditor/cycles" className="crumb-link w-fit">
+            ← {t.back}
+          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1>
               {cycle.year} · {cycle.title}
             </h1>
             <span data-testid="cycle-status">
               <StatusChip lookup={cycleStatus[cycle.status]} code={cycle.status} />
             </span>
           </div>
-          <p className="text-sm text-neutral-600">
+          <p>
             {t.startDate}: {cycle.startDate} · {t.dueDate}: {cycle.dueDate} · {t.companyCount}:{" "}
             {cycle.companies.length} · v{cycle.refVersion.name.replace(/^v/, "")}
             {cycle.sentAt && ` · ${t.sentAt}: ${formatDateTime(cycle.sentAt)}`}
@@ -274,14 +274,14 @@ export function CycleWizard({
         </div>
       </header>
       {anyDirty && cycle.status !== "closed" && (
-        <p className="text-sm text-amber-800">
+        <p className="text-[12.5px] text-warn">
           {cycle.status === "draft" ? mn.cycles.unsaved : mn.cycles.unsavedClose}
         </p>
       )}
       <ErrorBox error={error} />
       {notice && <Notice>{notice}</Notice>}
 
-      <div role="tablist" className="flex gap-1 border-b border-neutral-200">
+      <div role="tablist" className="seg w-fit">
         {TABS.map((k) => (
           <button
             key={k}
@@ -292,14 +292,10 @@ export function CycleWizard({
             aria-controls={`panel-${k}`}
             onClick={() => setTab(k)}
             disabled={saving && tab !== k}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm ${
-              tab === k
-                ? "border-neutral-900 font-semibold"
-                : "border-transparent text-neutral-600 hover:text-neutral-900"
-            }`}
+            className="disabled:opacity-50"
           >
             {t.tabs[k]}
-            {dirty[k] && <span className="ml-1 text-amber-600">●</span>}
+            {dirty[k] && <span className="text-grade-m">●</span>}
           </button>
         ))}
       </div>
@@ -307,7 +303,7 @@ export function CycleWizard({
       {/* All panels stay mounted, so unsaved edits survive switching tabs. */}
       <div>
         <section role="tabpanel" id="panel-info" aria-labelledby="tab-info" hidden={tab !== "info"}>
-          <div className="max-w-2xl">
+          <div className="card card-body max-w-2xl">
             <CycleInfoForm
               key={keys.info}
               mode="edit"

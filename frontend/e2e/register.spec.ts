@@ -151,7 +151,7 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   const row1 = page.locator('[data-item="1"]');
   await expect(row1.locator("[data-grade]")).toHaveText("H (17)");
   await expect(row1.locator("[data-complete]")).toHaveAttribute("data-complete", "true");
-  await expect(page.getByTestId("top-count")).toHaveText("ТОП 1/5");
+  await expect(page.getByTestId("top-count")).toHaveText("1/5");
 
   // Submitting too early lists every reason
   await page.getByRole("button", { name: "Илгээх" }).click();
@@ -163,7 +163,7 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   // Four more TOP items (through the API, as the same risk manager), then reload
   for (const n of [1, 2, 3, 5]) await apiFilledItem(page.request, ccId, n);
   await page.reload();
-  await expect(page.getByTestId("top-count")).toHaveText("ТОП 5/5");
+  await expect(page.getByTestId("top-count")).toHaveText("5/5");
   await expect(page.locator("[data-item]")).toHaveCount(5);
   // sorting by grade puts the highest rank first (L2 × I5 = H19)
   await page.getByRole("button", { name: /Зэрэглэл/ }).click();
@@ -261,4 +261,48 @@ test("registers are closed to other companies and writes to auditors", async ({ 
     ).status(),
   ).toBe(403);
   expect((await request.get("/api/cycle-companies/bad%00id")).status()).toBe(404);
+});
+
+test("the auditor's dashboard counts live registers, filters by matrix cell and drills down", async ({
+  page,
+}) => {
+  const { id, ccId } = await publishCycle(page.request, `E2E нэгтгэл ${Date.now()}`, 1);
+  await apiLogin(page.request, MANAGER);
+  await apiFilledItem(page.request, ccId, 5); // L2 × I5 → H (19), level 10
+  await apiFilledItem(page.request, ccId, 1); // L2 × I1 → L, level 2
+  await page.request.post("/api/auth/logout");
+
+  await uiLogin(page, AUDITOR);
+  await expect(page).toHaveURL(/\/auditor$/);
+  await expect(page.getByRole("link", { name: "Эрсдэлийн нэгтгэл" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await page.goto(`/auditor?cycle=${id}`);
+  await expect(page.getByTestId("kpi-sent").locator(".v")).toHaveText(/^0\/1/);
+  await expect(page.getByTestId("kpi-total").locator(".v")).toHaveText("2Нийт хэмжээ 12");
+  await expect(page.getByTestId("kpi-H").locator(".v")).toHaveText("1Нийт эрсдэлийн 50%");
+  await expect(page.getByTestId("dashboard-risks").locator("tbody tr")).toHaveCount(2);
+
+  await page.getByRole("button", { name: /^Магадлал 2 × Нөлөөлөл 5:/ }).click();
+  await expect(page.getByTestId("dashboard-risks").locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByTestId("dashboard-risks")).toContainText("API эрсдэл 5");
+
+  await page.getByRole("button", { name: "Зөвхөн илгээсэн" }).click();
+  await expect(page.getByTestId("kpi-total").locator(".v")).toHaveText("0Нийт хэмжээ 0");
+
+  await page.getByTestId("dashboard-companies").getByRole("link", { name: COMPANY }).click();
+  await expect(page).toHaveURL(new RegExp(`/auditor/cycles/${id}/companies/${ccId}$`));
+  await expect(page.locator("[data-item]")).toHaveCount(2);
+});
+
+test("both roles open the reference page from the sidebar", async ({ page }) => {
+  await uiLogin(page, MANAGER);
+  await expect(page).toHaveURL(/\/company$/);
+  await page.getByRole("link", { name: "Аргачлал, лавлагаа" }).click();
+  await expect(page).toHaveURL(/\/reference$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Аргачлал, лавлагаа");
+  await expect(page.getByTestId("risk-matrix")).toBeVisible();
+  await page.getByRole("link", { name: "Архив" }).click();
+  await expect(page).toHaveURL(/\/company\/archive$/);
 });

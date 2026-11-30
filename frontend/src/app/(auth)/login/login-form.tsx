@@ -38,35 +38,35 @@ export function LoginForm() {
 
   return (
     <form method="post" onSubmit={onSubmit} className="flex flex-col gap-4">
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="lbl flex flex-col gap-1.5">
         {mn.login.email}
         <input
           name="email"
           type="email"
           autoComplete="username"
           required
-          className="rounded border border-neutral-300 px-3 py-2"
+          className="in font-normal"
         />
       </label>
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="lbl flex flex-col gap-1.5">
         {mn.login.password}
         <input
           name="password"
           type="password"
           autoComplete="current-password"
           required
-          className="rounded border border-neutral-300 px-3 py-2"
+          className="in font-normal"
         />
       </label>
       {error && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="note note-bad">
           {error}
         </p>
       )}
       <button
         type="submit"
         disabled={pending || !ready}
-        className="rounded bg-neutral-900 px-3 py-2 text-white disabled:opacity-60"
+        className="btn btn-pri justify-center py-2.5 text-[13.5px]"
       >
         {pending ? mn.login.submitting : mn.login.submit}
       </button>

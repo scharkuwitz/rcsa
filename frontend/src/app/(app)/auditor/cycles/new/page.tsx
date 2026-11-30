@@ -12,21 +12,27 @@ export default async function NewCyclePage() {
   const year = Number(today.slice(0, 4));
   return (
     <div className="flex max-w-2xl flex-col gap-4">
-      <Link href="/auditor/cycles" className="text-sm text-neutral-600 hover:underline">
-        ← {mn.cycles.back}
-      </Link>
-      <h1 className="text-xl font-semibold">{mn.cycles.createTitle}</h1>
-      <CycleInfoForm
-        mode="create"
-        initial={{
-          year,
-          title: `${year} оны эрсдэлийн үнэлгээ`,
-          startDate: today,
-          dueDate: ulaanbaatarDate(30),
-          topMin: 5,
-          note: null,
-        }}
-      />
+      <div className="page-head">
+        <div className="flex flex-col gap-1">
+          <Link href="/auditor/cycles" className="crumb-link w-fit">
+            ← {mn.cycles.back}
+          </Link>
+          <h1>{mn.cycles.createTitle}</h1>
+        </div>
+      </div>
+      <div className="card card-body">
+        <CycleInfoForm
+          mode="create"
+          initial={{
+            year,
+            title: `${year} оны эрсдэлийн үнэлгээ`,
+            startDate: today,
+            dueDate: ulaanbaatarDate(30),
+            topMin: 5,
+            note: null,
+          }}
+        />
+      </div>
     </div>
   );
 }

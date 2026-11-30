@@ -1,23 +1,30 @@
 import type { RefData } from "@/lib/types";
 import { formatGrade } from "@/lib/register";
 
-// RefGrade.color → full Tailwind class names (not built from parts, so Tailwind sees them).
-const CHIP: Record<string, string> = {
-  green: "bg-green-100 text-green-900 ring-green-300",
-  yellow: "bg-yellow-100 text-yellow-900 ring-yellow-300",
-  orange: "bg-orange-100 text-orange-900 ring-orange-300",
-  red: "bg-red-100 text-red-900 ring-red-300",
+// RefGrade.color → classes from globals.css: a tint (chips, matrix cells) and a solid mark (bars).
+const TINT: Record<string, string> = {
+  green: "tint-L",
+  yellow: "tint-M",
+  orange: "tint-H",
+  red: "tint-C",
 };
-const CELL: Record<string, string> = {
-  green: "bg-green-200 text-green-950",
-  yellow: "bg-yellow-200 text-yellow-950",
-  orange: "bg-orange-300 text-orange-950",
-  red: "bg-red-400 text-red-950",
+const MARK: Record<string, string> = {
+  green: "mark-L",
+  yellow: "mark-M",
+  orange: "mark-H",
+  red: "mark-C",
 };
+
+/** Grade codes from the most to the least severe (the codes stay English: C, H, M, L). */
+export const GRADE_ORDER = ["C", "H", "M", "L"] as const;
 
 export function gradeColor(ref: RefData, code: string | null): string {
   return ref.grades.find((g) => g.code === code)?.color ?? "";
 }
+export const gradeTint = (ref: RefData, code: string | null) =>
+  TINT[gradeColor(ref, code)] ?? "bg-app text-ink-2";
+export const gradeMark = (ref: RefData, code: string | null) =>
+  MARK[gradeColor(ref, code)] ?? "bg-ink-3";
 
 /** Grade and rank, e.g. `M (13)`, colored by the grade; "—" when not scored yet. */
 export function GradeChip({
@@ -29,17 +36,22 @@ export function GradeChip({
   grade: string | null;
   rank: number | null;
 }) {
-  if (grade == null || rank == null) return <span className="text-neutral-400">—</span>;
+  if (grade == null || rank == null) return <span className="text-ink-3">—</span>;
   const g = ref.grades.find((x) => x.code === grade);
   return (
     <span
-      className={`inline-block rounded px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap ring-1 ${CHIP[g?.color ?? ""] ?? CHIP.green}`}
+      className={`gr ${gradeTint(ref, grade)}`}
       title={g ? `${g.label}: ${g.description}` : undefined}
       data-grade={grade}
     >
       {formatGrade(grade, rank)}
     </span>
   );
+}
+
+/** A grade's solid marker with its letter beside it (identity is never color alone). */
+export function GradeDot({ refData, code }: { refData: RefData; code: string }) {
+  return <i aria-hidden className={`gdot ${gradeMark(refData, code)}`} />;
 }
 
 /**
@@ -63,35 +75,47 @@ export function RiskMatrix({
   onPick?: (likelihood: number, impact: number) => void;
 }) {
   const scale = (kind: string, score: number) =>
-    ref.scales.find((s) => s.kind === kind && s.score === score)?.label ?? String(score);
+    ref.scales.find((s) => s.kind === kind && s.score === score)?.label ?? "";
   return (
     <div className="flex flex-col gap-1" data-testid="risk-matrix">
-      <div className="grid grid-cols-[auto_repeat(5,minmax(0,1fr))] gap-0.5 text-center text-xs">
+      <div className="hm">
+        <div />
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="ax">
+            {i}
+            <br />
+            {scale("impact", i)}
+          </div>
+        ))}
         {[5, 4, 3, 2, 1].map((l) => (
           <div key={l} className="contents">
-            <div
-              className="flex items-center justify-end pr-1 text-neutral-600"
-              title={scale("probability", l)}
-            >
-              {l}
+            <div className="ax y">
+              {l} · {scale("probability", l)}
             </div>
             {[1, 2, 3, 4, 5].map((i) => {
               const cell = ref.matrixCells.find((c) => c.likelihood === l && c.impact === i);
               const selected = l === likelihood && i === impact;
-              const label = `${likelihoodLabel} ${l}, ${impactLabel} ${i}: ${cell ? `${cell.gradeCode} (${cell.rank})` : ""}`;
-              const cls = `rounded py-1.5 font-medium ${CELL[gradeColor(ref, cell?.gradeCode ?? null)] ?? ""} ${
-                selected ? "ring-3 ring-neutral-900" : "opacity-80"
+              const text = cell ? `${cell.gradeCode} (${cell.rank})` : "";
+              const label = `${likelihoodLabel} ${l}, ${impactLabel} ${i}: ${text}`;
+              const cls = `cell ${gradeTint(ref, cell?.gradeCode ?? null)} ${
+                selected ? "" : likelihood != null && impact != null ? "opacity-70" : ""
               }`;
+              const body = (
+                <>
+                  <span className="n text-[13px]">{cell?.gradeCode}</span>
+                  <span className="r">{cell?.rank}</span>
+                </>
+              );
               return onPick ? (
                 <button
                   key={i}
                   type="button"
-                  className={`${cls} hover:opacity-100`}
+                  className={cls}
                   aria-label={label}
                   aria-pressed={selected}
                   onClick={() => onPick(l, i)}
                 >
-                  {cell?.rank}
+                  {body}
                 </button>
               ) : (
                 <div
@@ -100,21 +124,15 @@ export function RiskMatrix({
                   aria-label={label}
                   data-selected={selected || undefined}
                 >
-                  {cell?.rank}
+                  {body}
                 </div>
               );
             })}
           </div>
         ))}
-        <div />
-        {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="text-neutral-600" title={scale("impact", i)}>
-            {i}
-          </div>
-        ))}
       </div>
-      <p className="text-xs text-neutral-500">
-        ↑ {likelihoodLabel} · → {impactLabel}
+      <p className="text-[10.5px] text-ink-3">
+        ↑ {likelihoodLabel} · {impactLabel} →
       </p>
     </div>
   );

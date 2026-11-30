@@ -53,32 +53,29 @@ export function ItemDrawer({
 
   return (
     <aside
-      className="fixed inset-y-0 right-0 z-20 flex w-full max-w-xl flex-col border-l border-neutral-200 bg-white shadow-xl"
+      className="drawer fixed inset-y-0 right-0 z-20 flex w-full max-w-xl flex-col border-l border-line bg-card shadow-[-10px_0_40px_rgb(20_26_60/0.18)]"
       aria-label={mn.register.item(item.seq)}
       data-testid="item-drawer"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-5 py-3">
-        <h2 className="font-semibold">{mn.register.item(item.seq)}</h2>
+      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+        <h2 className="text-[15px] font-bold">{mn.register.item(item.seq)}</h2>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-neutral-600" role="status">
+          <span className="text-xs text-ink-3" role="status">
             {saveLabel}
           </span>
           <button
             type="button"
             onClick={onClose}
             aria-label={mn.register.closeDrawer}
-            className="rounded p-1 hover:bg-neutral-100"
+            className="icon-btn"
           >
             <X aria-hidden className="h-5 w-5" />
           </button>
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
+      <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-5 py-[18px]">
         {problem && (
-          <div
-            role="alert"
-            className="flex flex-col gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-          >
+          <div role="alert" className="note note-warn flex flex-col gap-2">
             <p>{problem.message}</p>
             {problem.details.length > 0 && (
               <ul className="list-disc pl-5">
@@ -103,9 +100,7 @@ export function ItemDrawer({
           if (!cols.length) return null;
           return (
             <section key={section} className="flex flex-col gap-3">
-              <h3 className="border-b border-neutral-100 pb-1 text-sm font-semibold text-neutral-700">
-                {sections[section]?.label ?? section}
-              </h3>
+              <h3 className="dsec-h">{sections[section]?.label ?? section}</h3>
               {cols.map((c) => (
                 <Field
                   key={c.key}
@@ -119,7 +114,7 @@ export function ItemDrawer({
               ))}
               {section === "assessment" && (
                 <div className="flex flex-col gap-1">
-                  <span className="text-sm text-neutral-700">{mn.register.matrix}</span>
+                  <span className="lbl">{mn.register.matrix}</span>
                   <RiskMatrix
                     refData={refData}
                     likelihood={item.likelihood}
@@ -134,7 +129,7 @@ export function ItemDrawer({
           );
         })}
         {!readOnly && onDelete && (
-          <div className="border-t border-neutral-100 pt-4">
+          <div className="border-t border-line-2 pt-4">
             <button type="button" className={dangerButton} onClick={onDelete}>
               {mn.register.deleteItem}
             </button>
@@ -168,7 +163,7 @@ function Field({
     <>
       {c.label}
       {c.isRequired && (
-        <span aria-hidden className="text-red-700">
+        <span aria-hidden className="text-bad">
           {" "}
           *
         </span>
@@ -176,17 +171,17 @@ function Field({
     </>
   );
   const help = c.help ? (
-    <span title={c.help} className="cursor-help text-neutral-400" data-testid={`help-${c.key}`}>
+    <span title={c.help} className="cursor-help text-ink-3" data-testid={`help-${c.key}`}>
       <CircleHelp aria-hidden className="h-3.5 w-3.5" />
     </span>
   ) : null;
-  const ring = missing && !readOnly ? " border-amber-400" : "";
+  const ring = missing && !readOnly ? " err" : "";
   const cls = `${inputClass}${ring} w-full`;
 
   if (c.dataType === "computed") {
     return (
       <div className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-1 text-sm text-neutral-700">
+        <span className="lbl flex items-center gap-1">
           {text}
           {help}
         </span>
@@ -211,7 +206,7 @@ function Field({
           disabled={readOnly}
           onChange={(e) => onChange(e.target.checked)}
         />
-        <label htmlFor={id} className="text-sm text-neutral-700">
+        <label htmlFor={id} className="lbl">
           {text}
         </label>
         {help}
@@ -304,7 +299,7 @@ function Field({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1">
-        <label htmlFor={id} className="text-sm text-neutral-700">
+        <label htmlFor={id} className="lbl">
           {text}
         </label>
         {help}

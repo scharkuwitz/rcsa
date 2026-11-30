@@ -3,23 +3,16 @@
 import { useEffect, useRef } from "react";
 import { mn } from "@/lib/i18n/mn";
 
-export const inputClass =
-  "rounded border border-neutral-300 bg-white px-2 py-1.5 text-sm disabled:bg-neutral-100 disabled:text-neutral-500";
-export const primaryButton =
-  "rounded bg-neutral-900 px-3 py-2 text-sm text-white hover:bg-neutral-700 disabled:opacity-50";
-export const secondaryButton =
-  "rounded border border-neutral-300 bg-white px-3 py-2 text-sm hover:bg-neutral-50 disabled:opacity-50";
-export const dangerButton =
-  "rounded border border-red-300 bg-white px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50";
+export const inputClass = "in";
+export const primaryButton = "btn btn-pri";
+export const secondaryButton = "btn btn-ghost";
+export const dangerButton = "btn btn-danger";
 
 /** A server error: the Mongolian message plus every detail the server listed. */
 export function ErrorBox({ error }: { error: { message: string; details: string[] } | null }) {
   if (!error) return null;
   return (
-    <div
-      role="alert"
-      className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
-    >
+    <div role="alert" className="note note-bad">
       <p>{error.message}</p>
       {error.details.length > 0 && (
         <ul className="mt-1 list-disc pl-5">
@@ -32,12 +25,14 @@ export function ErrorBox({ error }: { error: { message: string; details: string[
   );
 }
 
-export function Notice({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-      {children}
-    </p>
-  );
+export function Notice({
+  children,
+  tone = "warn",
+}: {
+  children: React.ReactNode;
+  tone?: "info" | "warn" | "ok";
+}) {
+  return <p className={`note note-${tone}`}>{children}</p>;
 }
 
 /** A modal confirmation built on <dialog>, so focus and Escape behave natively. */
@@ -77,9 +72,9 @@ export function ConfirmDialog({
         e.preventDefault(); // Escape: closed through state, and not at all while the action runs
         if (!pending) onCancel();
       }}
-      className="m-auto max-w-md rounded-lg p-5 shadow-xl backdrop:bg-black/30"
+      className="m-auto w-[460px] max-w-[calc(100%-2rem)] rounded-[14px] p-5 shadow-2xl backdrop:bg-[rgb(20_26_60/0.42)]"
     >
-      <p className="mb-4 text-sm">{text}</p>
+      <p className="mb-4 text-[13px] leading-relaxed text-ink-2">{text}</p>
       <div className="flex justify-end gap-2">
         <button type="button" className={secondaryButton} onClick={onCancel} disabled={pending}>
           {mn.common.cancel}
