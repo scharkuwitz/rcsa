@@ -10,6 +10,13 @@ x-app-env: &app-env
   PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
   COOKIE_SECURE: ${COOKIE_SECURE:-0}
 
+# Rotate container logs: at most 5 files of 10 MB each, the oldest dropped first.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:16
@@ -29,6 +36,7 @@ services:
   backend:
     build: { context: backend, target: runtime }
     restart: unless-stopped
+    logging: *logging
     environment: *app-env
     depends_on:
       db: { condition: service_healthy }
@@ -41,6 +49,7 @@ services:
   frontend:
     build: { context: frontend, target: runtime }
     restart: unless-stopped
+    logging: *logging
     environment:
       API_INTERNAL_URL: http://backend:8000
     depends_on:
@@ -54,6 +63,7 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     ports:
       - "${HTTP_PORT:-8080}:8080"
     volumes:
