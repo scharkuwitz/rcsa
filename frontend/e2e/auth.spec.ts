@@ -5,7 +5,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 const password = process.env.SEED_PASSWORD!;
 const AUDITOR = "auditor1@max.test";
 const MANAGER = "rm.max_impex@max.test";
-const BASE = "http://localhost:8080";
+const BASE = process.env.BASE_URL!;
 
 async function uiLogin(page: Page, email: string, pass = password) {
   await page.goto("/login");

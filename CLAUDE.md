@@ -15,7 +15,9 @@ Caddy :8080 ─ /api/* → backend/  FastAPI + asyncpg (uvicorn :8000) → Postg
 ```
 
 Same origin for the browser: cookie auth, no CORS. Only the backend talks to the database.
-Commands and env vars are in `README.md`; keep that table current when adding either.
+Everything runs in Docker Compose (`backend/Dockerfile`, `frontend/Dockerfile`, each with a `runtime`
+and a `test` stage); nothing is installed or run on the host. Commands and env vars are in
+`README.md`; keep that table current when adding either.
 
 ## Backend (`backend/app`)
 
@@ -34,7 +36,8 @@ Commands and env vars are in `README.md`; keep that table current when adding ei
   UTC (TIMESTAMP(3)).
 - Migrations: plain SQL in `backend/migrations`, applied by `app/migrate.py`. Seed data:
   `app/data/seed.json`; default column template: `app/data/default_columns.json`.
-- Tests: `uv run pytest` (needs the seeded dev DB). They create cycles in year 2099 and delete them.
+- The container migrates and seeds on start. Tests: `docker compose run --rm backend-test` (pytest;
+  `ruff check .` too). They create cycles in year 2099 and delete them.
 
 ## Frontend (`frontend/src`)
 
@@ -44,7 +47,8 @@ Commands and env vars are in `README.md`; keep that table current when adding ei
 - `lib/types.ts` mirrors the API's JSON shapes; `lib/register.ts` mirrors the completeness rule for
   display only. `proxy.ts` only redirects visitors without a session cookie.
 - JS-only buttons stay disabled until hydrated (`useHydrated`), or e2e clicks get lost.
-- e2e: `npm run e2e` runs Playwright through Caddy on :8080 (start `docker compose up -d` first).
+- e2e: `docker compose run --rm frontend-test` runs Playwright against `http://caddy:8080`
+  (`npm run lint` / `typecheck` in the same service). The app runs as a production build.
 
 ## Domain rules
 

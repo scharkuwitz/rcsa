@@ -9,7 +9,6 @@ dependencies = [
   "pydantic>=2.9",
   "pyjwt>=2.9",
   "bcrypt>=4.2",
-  "python-dotenv>=1.0",
 ]
 
 [dependency-groups]

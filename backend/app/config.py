@@ -1,13 +1,6 @@
-"""Settings from the environment (a repo-root or backend `.env` is read in development)."""
+"""Settings from the environment (docker-compose.yml passes them in from the repo-root `.env`)."""
 
 import os
-from pathlib import Path
-
-from dotenv import load_dotenv
-
-for env in (Path(__file__).resolve().parents[1] / ".env", Path(__file__).resolve().parents[2] / ".env"):
-    if env.exists():
-        load_dotenv(env, override=False)
 
 
 def _db_url() -> str:
