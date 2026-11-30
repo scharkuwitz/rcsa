@@ -1,4 +1,4 @@
-"""API tests against the seeded dev DB (`python -m app.migrate && python -m app.seed`).
+"""API tests against the seeded dev DB (the backend container migrates and seeds on start).
 
 Cycles are created in year 2099 and every one of them is deleted afterwards, with its audit rows.
 """

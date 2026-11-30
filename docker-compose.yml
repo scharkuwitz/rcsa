@@ -1,3 +1,15 @@
+# Everything runs in containers; the host only needs Docker. Settings come from the repo-root .env.
+#   docker compose up -d --build              app on http://localhost:8080
+#   docker compose run --rm backend-test      pytest (also: ruff check .)
+#   docker compose run --rm frontend-test     Playwright e2e (also: npm run lint / typecheck)
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://rcsa:rcsa@db:5432/rcsa
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  SEED_PASSWORD: ${SEED_PASSWORD:?set SEED_PASSWORD in .env}
+  PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+  COOKIE_SECURE: ${COOKIE_SECURE:-0}
+
 services:
   db:
     image: postgres:16
@@ -6,8 +18,6 @@ services:
       POSTGRES_USER: rcsa
       POSTGRES_PASSWORD: rcsa
       POSTGRES_DB: rcsa
-    ports:
-      - "5432:5432"
     volumes:
       - rcsa_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,17 +26,58 @@ services:
       timeout: 3s
       retries: 10
 
-  # The single entry point: http://localhost:8080. In development it forwards to uvicorn (:8000)
-  # and `next dev` (:3000) running on the host.
+  backend:
+    build: { context: backend, target: runtime }
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      db: { condition: service_healthy }
+    develop:
+      watch:
+        - { action: sync+restart, path: backend/app, target: /app/app }
+        - { action: rebuild, path: backend/migrations }
+        - { action: rebuild, path: backend/uv.lock }
+
+  frontend:
+    build: { context: frontend, target: runtime }
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://backend:8000
+    depends_on:
+      backend: { condition: service_healthy }
+    develop:
+      watch:
+        - { action: rebuild, path: frontend/src }
+        - { action: rebuild, path: frontend/package-lock.json }
+
+  # The single entry point.
   caddy:
     image: caddy:2
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${HTTP_PORT:-8080}:8080"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    depends_on:
+      frontend: { condition: service_healthy }
+
+  backend-test:
+    profiles: [test]
+    build: { context: backend, target: test }
+    environment: *app-env
+    depends_on:
+      backend: { condition: service_healthy }
+
+  frontend-test:
+    profiles: [test]
+    build: { context: frontend, target: test }
+    ipc: host
+    environment:
+      <<: *app-env
+      BASE_URL: http://caddy:8080
+    volumes:
+      - ./frontend/test-results:/app/test-results
+    depends_on: [caddy]
 
 volumes:
   rcsa_pgdata:

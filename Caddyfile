@@ -1,5 +1,4 @@
 # Gatekeeper: /api/* → FastAPI backend (prefix kept), everything else → Next.js frontend.
-# Upstreams default to the dev servers on the host; compose overrides them in production.
 {
 	admin off
 	auto_https off
@@ -10,9 +9,9 @@
 		max_size 2MB
 	}
 	handle /api/* {
-		reverse_proxy {$BACKEND_UPSTREAM:host.docker.internal:8000}
+		reverse_proxy backend:8000
 	}
 	handle {
-		reverse_proxy {$FRONTEND_UPSTREAM:host.docker.internal:3000}
+		reverse_proxy frontend:3000
 	}
 }
