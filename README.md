@@ -72,6 +72,11 @@ one backend instance.
 - Next.js 16 uses `frontend/src/proxy.ts` (the renamed middleware) only to send visitors without a
   session cookie to `/login`; the backend authorizes every request.
 
+## Contributors
+
+- [scharkuwitz](https://github.com/scharkuwitz)
+- [Claude](https://claude.com/claude-code) (Anthropic), through Claude Code
+
 ## License
 
 [GNU General Public License v3.0](LICENSE).
