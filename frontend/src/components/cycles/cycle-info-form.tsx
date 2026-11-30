@@ -165,30 +165,30 @@ export function CycleInfoForm({
       {mode === "edit" && status === "open" && <Notice>{mn.cycles.openEditable}</Notice>}
       {mode === "edit" && status === "closed" && <Notice>{mn.cycles.closedReadOnly}</Notice>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-[8rem_1fr]">
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="lbl flex flex-col gap-1.5">
           {mn.cycles.year}
           <input type="number" min={2000} max={2100} required {...field("year")} />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="lbl flex flex-col gap-1.5">
           {mn.cycles.titleField}
           <input type="text" maxLength={200} required {...field("title")} />
         </label>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="lbl flex flex-col gap-1.5">
           {mn.cycles.startDate}
           <input type="date" required {...field("startDate")} />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="lbl flex flex-col gap-1.5">
           {mn.cycles.dueDate}
           <input type="date" required min={draft.startDate} {...field("dueDate")} />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="lbl flex flex-col gap-1.5">
           {mn.cycles.topMin}
           <input type="number" min={0} max={100} required {...field("topMin")} />
         </label>
       </div>
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="lbl flex flex-col gap-1.5">
         {mn.cycles.note}
         <textarea rows={3} maxLength={2000} {...field("note")} />
       </label>
@@ -207,7 +207,7 @@ export function CycleInfoForm({
                 : mn.common.save}
           </button>
           {savedAt && (
-            <span className="text-sm text-green-700" role="status">
+            <span className="text-[12.5px] font-medium text-ok" role="status">
               {mn.common.saved}
             </span>
           )}

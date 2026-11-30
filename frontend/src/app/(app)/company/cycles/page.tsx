@@ -1,15 +1,6 @@
-import { CompanyCycles } from "@/components/register/company-cycles";
-import { mn } from "@/lib/i18n/mn";
-import { requirePageUser } from "@/lib/api";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: `${mn.register.cycles} | ${mn.appName}` };
-
-export default async function CompanyCyclesPage() {
-  await requirePageUser("risk_manager");
-  return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold">{mn.register.cycles}</h1>
-      <CompanyCycles />
-    </div>
-  );
+/** The register list moved to /company; keep old links working. */
+export default function CompanyCyclesMoved(): never {
+  redirect("/company");
 }

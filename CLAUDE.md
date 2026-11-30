@@ -22,7 +22,8 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
 ## Backend (`backend/app`)
 
 - `main.py` app + `/api/health`, `/api/lookups`; `auth.py` login/logout/me + failed-login throttle;
-  `cycles.py` cycle setup; `registers.py` registers, items, submit.
+  `cycles.py` cycle setup; `registers.py` registers, items, submit; `dashboard.py` read-only views
+  (`/api/cycles/{id}/dashboard` for auditors, `/api/reference` for everyone).
 - `rules.py` holds the pure rules (cycle status guards, column validation, register status machine,
   submit validation, scoring); `tests/test_rules.py` covers them. Routes apply them inside a
   transaction.
@@ -44,6 +45,12 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
 - Server Components read through `lib/api.ts` (`apiGet`, `requirePageUser`, `getLookups`): it calls
   `API_INTERNAL_URL` directly with the request's cookie; 401 → `/login?expired=1`, 403/404 → not
   found. Client components call relative `/api/...` via `lib/api-client.ts`.
+- Design system (from the HTML sketch in `appendix/`): tokens in `app/globals.css` `@theme`
+  (`bg-card`, `text-ink-3`, `border-line`, `bg-pri`, grade marks) plus component classes (`.btn`,
+  `.card`, `.kpi`, `.tbl`, `.badge`, `.in`, `.note`, `.hm`, `.seg`). Use them, not raw Tailwind palettes.
+  `components/app-shell.tsx` is the navy sidebar + top bar; the menu per role is in `components/nav.tsx`.
+- Auth will move to the host application: this app is to be embedded in a main Next app that owns
+  the session and passes a JWT (role, company) — the login page is temporary.
 - `lib/types.ts` mirrors the API's JSON shapes; `lib/register.ts` mirrors the completeness rule for
   display only. `proxy.ts` only redirects visitors without a session cookie.
 - JS-only buttons stay disabled until hydrated (`useHydrated`), or e2e clicks get lost.

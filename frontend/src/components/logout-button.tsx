@@ -1,11 +1,13 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { mn } from "@/lib/i18n/mn";
 import { useHydrated } from "@/lib/use-hydrated";
 
-export function LogoutButton() {
+/** Icon button that ends the session; `onNav` styles it for the navy sidebar. */
+export function LogoutButton({ onNav }: { onNav?: boolean }) {
   const router = useRouter();
   const [error, setError] = useState(false);
   const hydrated = useHydrated(); // before hydration a click would do nothing
@@ -24,19 +26,29 @@ export function LogoutButton() {
   }
 
   return (
-    <>
+    <span className="relative flex shrink-0">
+      <button
+        type="button"
+        onClick={logout}
+        disabled={!hydrated}
+        aria-label={mn.nav.logout}
+        title={mn.nav.logout}
+        className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-60 ${
+          onNav ? "text-white/70 hover:bg-white/10 hover:text-white" : "text-ink-3 hover:bg-app"
+        }`}
+      >
+        <LogOut aria-hidden className="h-4 w-4" />
+      </button>
       {error && (
-        <span role="alert" className="text-red-700">
+        <span
+          role="alert"
+          className={`absolute right-0 z-30 w-48 rounded-lg bg-ink px-3 py-2 text-xs text-white shadow-lg ${
+            onNav ? "bottom-full mb-2" : "top-full mt-2"
+          }`}
+        >
           {mn.nav.logoutFailed}
         </span>
       )}
-      <button
-        onClick={logout}
-        disabled={!hydrated}
-        className="rounded border border-neutral-300 px-3 py-1 text-sm disabled:opacity-60"
-      >
-        {mn.nav.logout}
-      </button>
-    </>
+    </span>
   );
 }

@@ -213,6 +213,36 @@ async def test_register_flow():
         assert (await a.get(f"/api/cycle-companies/{cc}")).json()["register"]["writable"] is False
 
 
+async def test_dashboard_and_reference():
+    async with login(MANAGER) as m, login(AUDITOR) as a:
+        company = (await m.get("/api/me")).json()["user"]["companyId"]
+        cc = await published_register(a, company)
+        reg = (await m.get(f"/api/cycle-companies/{cc}")).json()["register"]
+        item = (await m.post(f"/api/cycle-companies/{cc}/items", json={})).json()["item"]
+        res = await m.patch(
+            f"/api/items/{item['id']}",
+            json={"likelihood": 5, "impact": 5, "isTop": True, "updatedAt": item["updatedAt"]},
+        )
+        assert res.status_code == 200, res.text
+        cycle_id = reg["cycle"]["id"]
+
+        assert (await m.get(f"/api/cycles/{cycle_id}/dashboard")).status_code == 403
+        assert (await a.get("/api/cycles/nope/dashboard")).status_code == 404
+        dash = (await a.get(f"/api/cycles/{cycle_id}/dashboard")).json()
+        assert dash["cycle"]["id"] == cycle_id and len(dash["today"]) == 10
+        assert [(r["id"], r["status"]) for r in dash["registers"]] == [(cc, "in_progress")]
+        assert dash["registers"][0]["lastItemAt"] is not None
+        (row,) = dash["items"]
+        assert (row["registerId"], row["level"], row["grade"], row["isTop"]) == (cc, 25, "C", True)
+        assert len(dash["ref"]["matrixCells"]) == 25
+
+        listed = next(c for c in (await a.get("/api/cycles")).json()["cycles"] if c["id"] == cycle_id)
+        assert listed["itemsByGrade"] == {"C": 1}
+
+        ref = (await m.get("/api/reference")).json()["reference"]
+        assert ref["version"] and len(ref["riskTypes"]) == 14 and len(ref["matrixCells"]) == 25
+
+
 async def test_other_company_cannot_read():
     async with login(MANAGER) as m, login(AUDITOR) as a, login("rm.suu@max.test") as other:
         company = (await m.get("/api/me")).json()["user"]["companyId"]

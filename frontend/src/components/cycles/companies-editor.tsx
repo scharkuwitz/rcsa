@@ -124,21 +124,21 @@ export function CompaniesEditor({
           </>
         )}
       </div>
-      <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-        <table className="w-full text-left text-sm" data-testid="companies-table">
-          <thead className="bg-neutral-50 text-neutral-600">
+      <div className="card overflow-x-auto">
+        <table className="tbl" data-testid="companies-table">
+          <thead>
             <tr>
-              <th className="px-3 py-2">{t.include}</th>
-              <th className="px-3 py-2">{t.company}</th>
-              <th className="px-3 py-2">{mn.cycles.status}</th>
+              <th>{t.include}</th>
+              <th>{t.company}</th>
+              <th>{mn.cycles.status}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
               const status = statusByCompany.get(r.id);
               return (
-                <tr key={r.id} className="border-t border-neutral-100">
-                  <td className="px-3 py-2">
+                <tr key={r.id}>
+                  <td>
                     <input
                       type="checkbox"
                       aria-label={`${r.name}: ${t.include}`}
@@ -147,14 +147,14 @@ export function CompaniesEditor({
                       onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })}
                     />
                   </td>
-                  <td className="px-3 py-2">{r.name}</td>
-                  <td className="px-3 py-2">
+                  <td>{r.name}</td>
+                  <td>
                     <div className="flex flex-wrap items-center gap-2">
                       {status && <StatusChip lookup={companyStatus[status]} code={status} />}
                       {cycle.status !== "draft" && registerByCompany.has(r.id) && (
                         <Link
                           href={`/auditor/cycles/${cycle.id}/companies/${registerByCompany.get(r.id)}`}
-                          className="text-xs text-blue-800 hover:underline"
+                          className="text-xs font-medium text-pri hover:underline"
                           aria-label={`${r.name}: ${mn.register.viewRegister}`}
                         >
                           {mn.register.viewRegister}
@@ -180,7 +180,7 @@ export function CompaniesEditor({
             {pending ? mn.common.saving : mn.common.save}
           </button>
           {saved && (
-            <span className="text-sm text-green-700" role="status">
+            <span className="text-[12.5px] font-medium text-ok" role="status">
               {mn.common.saved}
             </span>
           )}

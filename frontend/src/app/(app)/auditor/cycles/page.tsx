@@ -1,13 +1,17 @@
+import { Plus } from "lucide-react";
 import Link from "next/link";
+import { CardGrid, CycleCard, Progress } from "@/components/cycle-card";
 import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { StatusChip } from "@/components/status-chip";
-import { formatDateTime } from "@/lib/format";
 import { mn } from "@/lib/i18n/mn";
 import { apiGet, getLookups, requirePageUser } from "@/lib/api";
 import type { CycleListItem } from "@/lib/types";
 
 export const metadata = { title: `${mn.cycles.title} | ${mn.appName}` };
 
+const ORDER = { draft: 0, open: 1, closed: 2 } as const;
+
+/** Cycle setup: drafts first, then open, then closed; newest year first within each. */
 export default async function CyclesPage() {
   await requirePageUser("group_auditor");
   const [{ cycles }, lookups] = await Promise.all([
@@ -16,76 +20,81 @@ export default async function CyclesPage() {
   ]);
   const { cycle_status: cycleStatus, cycle_company_status: companyStatus } = lookups;
   const companyOrder = Object.keys(companyStatus);
+  const sorted = [...cycles].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.year - a.year);
+  const t = mn.cycles;
 
   return (
-    <div className="flex flex-col gap-4">
+    <>
       <RefreshOnReturn />
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{mn.cycles.title}</h1>
-        <Link
-          href="/auditor/cycles/new"
-          className="rounded bg-neutral-900 px-3 py-2 text-sm text-white hover:bg-neutral-700"
-        >
-          + {mn.cycles.create}
+      <div className="page-head">
+        <div>
+          <h1>{t.title}</h1>
+          <p>{t.sub}</p>
+        </div>
+        <Link href="/auditor/cycles/new" className="btn btn-pri">
+          <Plus aria-hidden className="h-4 w-4" />
+          {t.create}
         </Link>
       </div>
       {cycles.length === 0 ? (
-        <p className="text-neutral-600">{mn.cycles.empty}</p>
+        <div className="card empty">{t.empty}</div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-          <table className="w-full text-left text-sm" data-testid="cycle-list">
-            <thead className="bg-neutral-50 text-neutral-600">
-              <tr>
-                <th className="px-3 py-2">{mn.cycles.year}</th>
-                <th className="px-3 py-2">{mn.cycles.titleField}</th>
-                <th className="px-3 py-2">{mn.cycles.status}</th>
-                <th className="px-3 py-2">
-                  {mn.cycles.startDate} – {mn.cycles.dueDate}
-                </th>
-                <th className="px-3 py-2">{mn.cycles.companies}</th>
-                <th className="px-3 py-2">{mn.cycles.sentAt}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cycles.map((c) => (
-                <tr key={c.id} className="border-t border-neutral-100 align-top">
-                  <td className="px-3 py-2">{c.year}</td>
-                  <td className="px-3 py-2">
-                    <Link
-                      href={`/auditor/cycles/${c.id}`}
-                      className="font-medium text-blue-800 hover:underline"
-                    >
-                      {c.title}
-                    </Link>
-                  </td>
-                  <td className="px-3 py-2">
-                    <StatusChip lookup={cycleStatus[c.status]} code={c.status} />
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap">
-                    {c.startDate} – {c.dueDate}
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex flex-wrap gap-1">
-                      <span className="mr-1 text-neutral-600">{c.companyCount}:</span>
-                      {companyOrder
-                        .filter((s) => c.companiesByStatus[s])
-                        .map((s) => (
-                          <StatusChip
-                            key={s}
-                            lookup={companyStatus[s]}
-                            code={s}
-                            count={c.companiesByStatus[s]}
-                          />
-                        ))}
-                    </div>
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{formatDateTime(c.sentAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <CardGrid data-testid="cycle-list">
+          {sorted.map((c) => {
+            const sent = c.companiesByStatus.sent ?? 0;
+            return (
+              <CycleCard
+                key={c.id}
+                href={`/auditor/cycles/${c.id}`}
+                data-cycle={c.id}
+                year={c.year}
+                title={c.title}
+                badges={<StatusChip lookup={cycleStatus[c.status]} code={c.status} />}
+                meta={[
+                  [
+                    mn.archive.period,
+                    <span key="d" className="font-mono whitespace-nowrap">
+                      {c.startDate} – {c.dueDate}
+                    </span>,
+                  ],
+                  [
+                    t.companies,
+                    <span key="c" className="flex flex-wrap items-center gap-1">
+                      <span className="mr-1">{c.companyCount}</span>
+                      {c.status !== "draft" &&
+                        companyOrder
+                          .filter((s) => c.companiesByStatus[s])
+                          .map((s) => (
+                            <StatusChip
+                              key={s}
+                              lookup={companyStatus[s]}
+                              code={s}
+                              count={c.companiesByStatus[s]}
+                            />
+                          ))}
+                    </span>,
+                  ],
+                ]}
+                footer={
+                  c.status === "draft" ? (
+                    <span className="text-ink-3">{t.notSent}</span>
+                  ) : (
+                    <>
+                      <span>
+                        {t.sentProgress}{" "}
+                        <b>
+                          {sent}/{c.companyCount}
+                        </b>
+                      </span>
+                      <Progress share={c.companyCount ? sent / c.companyCount : 0} />
+                    </>
+                  )
+                }
+              />
+            );
+          })}
+        </CardGrid>
       )}
-    </div>
+    </>
   );
 }
