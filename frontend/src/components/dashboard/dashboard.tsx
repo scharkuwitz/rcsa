@@ -216,7 +216,11 @@ function Risks({
   const [query, setQuery] = useState("");
 
   const cells = cellCounts(items);
-  const types = typeTotals(typeScope === "top" ? items.filter((i) => i.isTop) : items, ref);
+  const types = typeTotals(
+    typeScope === "top" ? items.filter((i) => i.isTop) : items,
+    ref,
+    t.untyped,
+  );
   const maxType = Math.max(1, ...types.map((x) => x.sum));
   const typeLabel = new Map(ref.riskTypes.map((x) => [x.id, x.label]));
   const responseLabel = new Map(ref.responseTypes.map((x) => [x.id, x.label]));
@@ -342,7 +346,7 @@ function Risks({
                     className="grid grid-cols-[22px_minmax(0,1fr)_64px_40px] items-center gap-x-2 gap-y-1 text-xs"
                   >
                     <span className="font-mono text-[10.5px] font-bold text-pri">
-                      {ROMAN[k] ?? ""}
+                      {x.id ? (ROMAN[k] ?? "") : ""}
                     </span>
                     <span className="truncate text-ink-2" title={x.label}>
                       {x.label}

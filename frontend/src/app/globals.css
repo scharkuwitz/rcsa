@@ -6,8 +6,8 @@
  * border-line, ...); the component classes below are shared by every screen.
  */
 @theme {
-  --font-sans: var(--font-roboto), system-ui, sans-serif;
-  --font-mono: var(--font-roboto-mono), ui-monospace, monospace;
+  --font-sans: "Roboto Variable", system-ui, sans-serif;
+  --font-mono: "Roboto Mono Variable", ui-monospace, monospace;
 
   --color-nav: #2d4a8e;
   --color-nav-ink: #c9d2e8;

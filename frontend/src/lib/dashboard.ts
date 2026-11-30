@@ -32,15 +32,26 @@ export interface TypeTotal {
   sum: number;
 }
 
-/** Per risk type: count and Σ level, largest Σ first (ties: more risks first). Empty types dropped. */
-export function typeTotals(items: readonly DashboardItem[], ref: RefData): TypeTotal[] {
-  return ref.riskTypes
+/**
+ * Per risk type: count and Σ level, largest Σ first (ties: more risks first). Empty types dropped;
+ * risks without a type come last under `untypedLabel` (id ""), so the rows add up to the totals.
+ */
+export function typeTotals(
+  items: readonly DashboardItem[],
+  ref: RefData,
+  untypedLabel: string,
+): TypeTotal[] {
+  const out = ref.riskTypes
     .map((t) => {
       const of = items.filter((i) => i.typeId === t.id);
       return { id: t.id, label: t.label, count: of.length, sum: levelSum(of) };
     })
     .filter((t) => t.count > 0)
     .sort((a, b) => b.sum - a.sum || b.count - a.count);
+  const untyped = items.filter((i) => !i.typeId);
+  if (untyped.length > 0)
+    out.push({ id: "", label: untypedLabel, count: untyped.length, sum: levelSum(untyped) });
+  return out;
 }
 
 /** Count of items per matrix cell, keyed `likelihood-impact`. */

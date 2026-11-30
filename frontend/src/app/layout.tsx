@@ -1,19 +1,10 @@
 import type { Metadata } from "next";
-import { Roboto, Roboto_Mono } from "next/font/google";
+// Fonts ship in npm packages (bundled, no font service at build or run time); the browser loads
+// only the subsets a page uses (unicode-range).
+import "@fontsource-variable/roboto";
+import "@fontsource-variable/roboto-mono";
 import { mn } from "@/lib/i18n/mn";
 import "./globals.css";
-
-// Self-hosted at build time (no request to Google from the browser).
-const roboto = Roboto({
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-roboto",
-});
-const robotoMono = Roboto_Mono({
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-roboto-mono",
-});
 
 export const metadata: Metadata = {
   title: mn.appName,
@@ -22,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="mn" className={`${roboto.variable} ${robotoMono.variable}`}>
+    <html lang="mn">
       <body>{children}</body>
     </html>
   );
