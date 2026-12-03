@@ -415,14 +415,17 @@ export function ReferenceScreen({
       {/* 2a. Магадлал, 2b. Нөлөөлөл */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {(["probability", "impact"] as const).map((kind) => {
-          const withFreq = kind === "probability";
           const rows = (ed ? draft.scales : ref.scales)
             .map((s, index) => ({ s, index }))
             .filter(({ s }) => s.kind === kind);
+          // Probability has a frequency column: always while editing, when filled in otherwise.
+          const withFreq = kind === "probability" && (ed || rows.some(({ s }) => s.frequency));
           return (
             <section key={kind} className="card" aria-labelledby={`ref-${kind}`}>
               <div className="card-head">
-                <h2 id={`ref-${kind}`}>{withFreq ? t.likelihoodHead : t.impactHead}</h2>
+                <h2 id={`ref-${kind}`}>
+                  {kind === "probability" ? t.likelihoodHead : t.impactHead}
+                </h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="tbl ref-t">
@@ -444,7 +447,7 @@ export function ReferenceScreen({
                               </b>
                               <input
                                 className="in"
-                                aria-label={`${withFreq ? t.likelihood : t.impact} ${s.score}: ${t.name}`}
+                                aria-label={`${kind === "probability" ? t.likelihood : t.impact} ${s.score}: ${t.name}`}
                                 value={s.label}
                                 onChange={(e) =>
                                   up((d) => void (d.scales[index].label = e.target.value))
@@ -468,7 +471,7 @@ export function ReferenceScreen({
                             <textarea
                               className="in"
                               rows={3}
-                              aria-label={`${withFreq ? t.likelihood : t.impact} ${s.score}: ${t.description}`}
+                              aria-label={`${kind === "probability" ? t.likelihood : t.impact} ${s.score}: ${t.description}`}
                               value={s.description}
                               onChange={(e) =>
                                 up((d) => void (d.scales[index].description = e.target.value))

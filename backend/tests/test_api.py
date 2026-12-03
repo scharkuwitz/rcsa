@@ -269,6 +269,7 @@ async def test_reference_edit_makes_a_new_version():
         cc = await published_register(a, company)
         published = (await m.get(f"/api/cycle-companies/{cc}")).json()["register"]["cycle"]["id"]
         draft = (await a.post("/api/cycles", json=INFO)).json()["id"]
+        seen = (await a.get(f"/api/cycles/{draft}")).json()["cycle"]["revision"]
 
         body = edit_body(ref)
         assert (await m.put("/api/reference", json=body)).status_code == 403
@@ -293,6 +294,9 @@ async def test_reference_edit_makes_a_new_version():
             cycle = lambda cid: a.get(f"/api/cycles/{cid}")  # noqa: E731
             assert (await cycle(draft)).json()["cycle"]["refVersion"]["id"] == new["id"]
             assert (await cycle(published)).json()["cycle"]["refVersion"]["id"] == ref["id"]
+            # A publish confirmed against the old reference is stale.
+            stale_publish = await a.post(f"/api/cycles/{draft}/publish", json={"revision": seen})
+            assert stale_publish.status_code == 409
             assert (await a.put("/api/reference", json=body)).status_code == 409  # stale base version
         finally:
             async with db.tx() as con:  # put the dev DB's current version back

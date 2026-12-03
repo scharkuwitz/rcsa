@@ -278,7 +278,8 @@ async def get_cycle(cycle_id: str) -> dict:
         "infoRevision": inf_rev,
         "columnsRevision": col_rev,
         "companiesRevision": comp_rev,
-        "revision": revision_of([inf_rev, col_rev, comp_rev]),
+        # The reference version is part of what a publish confirms (a reference save moves drafts).
+        "revision": revision_of([inf_rev, col_rev, comp_rev, c["ref_version_id"]]),
         "companies": [
             {
                 "id": r["id"],
@@ -319,9 +320,7 @@ async def create_cycle(body: CycleInfo, user: User = Depends(auditor_json)):
     check_dates(body.startDate, body.dueDate)
     cycle_id = db.new_id()
     async with db.tx() as con:
-        ref_id = await con.fetchval("SELECT id FROM ref_versions WHERE is_current LIMIT 1")
-        if ref_id is None:
-            raise HttpError(409, "No current reference version")
+        ref_id = await lock_current_reference(con)
         await con.execute(
             """INSERT INTO risk_cycles (id, year, title, start_date, due_date, top_min, note,
                  ref_version_id, created_by, created_at)
@@ -345,6 +344,17 @@ async def create_cycle(body: CycleInfo, user: User = Depends(auditor_json)):
         )
         await audit(con, user, cycle_id, "create", to_status="draft")
     return {"id": cycle_id}
+
+
+async def lock_current_reference(con) -> str:
+    """The current reference version, share-locked until commit so a reference save waits for this
+    transaction (and then moves the new draft too). A save that commits while we wait turns the row
+    we waited on non-current: the next statement sees the new current version."""
+    for _ in range(3):
+        ref_id = await con.fetchval("SELECT id FROM ref_versions WHERE is_current FOR SHARE")
+        if ref_id is not None:
+            return ref_id
+    raise HttpError(409, "No current reference version")
 
 
 async def insert_columns(con, cycle_id: str, columns: list[dict]) -> None:
@@ -480,6 +490,7 @@ async def publish(cycle_id: str, body: RevisionBody, user: User = Depends(audito
                     info_revision(c),
                     columns_revision(columns),
                     companies_revision([r["company_id"] for r in companies]),
+                    c["ref_version_id"],
                 ]
             )
             assert_revision(body.revision, revision)
