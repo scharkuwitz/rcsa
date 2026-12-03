@@ -129,6 +129,8 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   const row = page.getByTestId("cycle-list").locator("[data-cycle]").filter({ hasText: title });
   await expect(row.locator("[data-status=open]").first()).toHaveText("Нээлттэй");
   await expect(row).toContainText("Шинэ2");
+  // ...and «Шинэ хуваарь» works again (it locked itself while creating)
+  await expect(page.getByRole("button", { name: "Шинэ хуваарь" })).toBeEnabled();
 });
 
 test("publish refuses a draft without companies and lists the reason", async ({ page }) => {

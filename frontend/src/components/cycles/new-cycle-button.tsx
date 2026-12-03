@@ -2,7 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -17,6 +17,10 @@ export function NewCycleButton({ year }: { year: number }) {
   const hydrated = useHydrated();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
+  // Next hides this page (running effect cleanups) when it navigates to the new cycle and shows it
+  // again on Back: unlock the button then. While the navigation runs the page stays visible, so a
+  // second click cannot create a second draft.
+  useEffect(() => () => setPending(false), []);
 
   async function create() {
     setPending(true);

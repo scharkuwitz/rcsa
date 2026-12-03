@@ -3,6 +3,9 @@
 import { useRef, useState } from "react";
 import { mn } from "@/lib/i18n/mn";
 
+/** The server's limit for the stored text (numbering and line breaks included). */
+export const MAX_LENGTH = 4000;
+
 /** Splits stored text ("1. a\n2. b") back into its lines; plain text is one line. */
 export function parseList(text: string): string[] {
   const s = text.trim();
@@ -51,8 +54,10 @@ export function NumberedList({
 
   function setLines(next: string[]) {
     const before = joinList(lines);
-    setLinesState(next);
     const text = joinList(next);
+    // Refuse an edit that would make the stored text too long to save (shortening is always fine).
+    if (text.length > MAX_LENGTH && text.length > before.length) return;
+    setLinesState(next);
     if (text !== before) onChange(text);
   }
 
@@ -84,7 +89,7 @@ export function NumberedList({
             placeholder={n === 0 ? placeholder : undefined}
             value={line}
             readOnly={readOnly}
-            maxLength={4000}
+            maxLength={MAX_LENGTH}
             onChange={(e) => setLines(lines.map((x, i) => (i === n ? e.target.value : x)))}
             onKeyDown={(e) => {
               if (readOnly) return;
