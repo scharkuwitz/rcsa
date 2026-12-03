@@ -9,7 +9,7 @@ import { formatDateTime } from "@/lib/format";
 import { mn } from "@/lib/i18n/mn";
 import { useHydrated } from "@/lib/use-hydrated";
 import type { RegisterData, RegisterItem } from "@/lib/types";
-import { missingColumns } from "@/lib/register";
+import { itemProblems, needsPlan } from "@/lib/register";
 import { ConfirmDialog, ErrorBox, Notice, primaryButton, secondaryButton } from "../cycles/ui";
 import { StatusChip, type LookupView } from "../status-chip";
 import { applyChange, ItemAutosave, type ItemChange } from "./autosave";
@@ -125,10 +125,34 @@ function RegisterView({
   const sorted = [...items].sort((a, b) =>
     sort === "rank" ? (b.rank ?? 0) - (a.rank ?? 0) || a.seq - b.seq : a.seq - b.seq,
   );
-  const hasDept = initial.columns.some((c) => c.key === "dept");
+  const shown = (key: string) => initial.columns.some((c) => c.key === key);
   const byGrade: Record<string, number> = {};
   for (const i of items) if (i.grade) byGrade[i.grade] = (byGrade[i.grade] ?? 0) + 1;
   const typeLabel = new Map(initial.ref.riskTypes.map((t) => [t.id, t.label]));
+  const responseLabel = new Map(initial.ref.responseTypes.map((t) => [t.id, t.label]));
+  const problems = new Map(
+    items.map((i) => [i.id, itemProblems(i, initial.columns, initial.ref, mn.register.rules)]),
+  );
+  // The sketch's pre-submit checklist; the server checks the same rules again.
+  const incomplete = items.filter((i) => problems.get(i.id)!.length).length;
+  const topOk = !shown("is_top") || topCount >= initial.cycle.topMin;
+  const checks: [boolean, string][] = [
+    [items.length > 0, mn.register.checks.items(items.length)],
+    [
+      incomplete === 0,
+      incomplete ? mn.register.checks.incomplete(incomplete) : mn.register.checks.complete,
+    ],
+    [incomplete === 0, mn.register.checks.plans(items.filter((i) => needsPlan(i.grade)).length)],
+    ...(shown("is_top")
+      ? [
+          [topOk && items.length > 0, mn.register.checks.top(topCount, initial.cycle.topMin)] as [
+            boolean,
+            string,
+          ],
+        ]
+      : []),
+  ];
+  const ready = checks.every(([ok]) => ok);
 
   function change(id: string, c: ItemChange) {
     setItems((list) => list.map((i) => (i.id === id ? applyChange(i, c) : i)));
@@ -334,11 +358,6 @@ function RegisterView({
                     {t.seq}
                   </button>
                 </th>
-                {hasDept && <th>{t.dept}</th>}
-                <th>{t.type}</th>
-                <th>{t.risk}</th>
-                <th className="text-center">{t.likelihood}</th>
-                <th className="text-center">{t.impact}</th>
                 <th>
                   <button
                     type="button"
@@ -350,13 +369,23 @@ function RegisterView({
                     {t.grade} ↓
                   </button>
                 </th>
-                <th className="text-center">{t.top}</th>
-                <th className="text-center">{t.done}</th>
+                <th>{t.risk}</th>
+                <th>{t.type}</th>
+                <th className="text-center" title={t.likelihoodTitle}>
+                  {t.likelihood}
+                </th>
+                <th className="text-center" title={t.impactTitle}>
+                  {t.impact}
+                </th>
+                <th className="text-center">{t.level}</th>
+                {shown("response_type_id") && <th>{t.response}</th>}
+                {shown("owner") && <th>{t.owner}</th>}
+                {shown("is_top") && <th className="text-center">{t.top}</th>}
               </tr>
             </thead>
             <tbody>
               {sorted.map((item) => {
-                const missing = missingColumns(item, initial.columns);
+                const missing = problems.get(item.id)!;
                 return (
                   <tr
                     key={item.id}
@@ -378,49 +407,62 @@ function RegisterView({
                         {item.seq}
                       </button>
                     </td>
-                    {hasDept && <td className="text-[11.5px] text-ink-2">{item.dept}</td>}
-                    <td className="min-w-32 text-[11.5px] text-ink-2">
-                      {typeLabel.get(item.typeId ?? "") ?? ""}
-                    </td>
-                    <td className="max-w-md min-w-56 font-medium">
-                      <span className="line-clamp-2">{item.risk}</span>
-                    </td>
-                    <td className="text-center font-mono">{item.likelihood ?? ""}</td>
-                    <td className="text-center font-mono">{item.impact ?? ""}</td>
                     <td>
                       <GradeChip refData={initial.ref} grade={item.grade} rank={item.rank} />
                     </td>
-                    <td className="text-center">
-                      <button
-                        type="button"
-                        aria-label={`${mn.register.item(item.seq)}: ${t.top}`}
-                        aria-pressed={item.isTop}
-                        disabled={!editable || !hydrated}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          change(item.id, { isTop: !item.isTop });
-                        }}
-                        className="disabled:cursor-default"
-                      >
-                        <Star
-                          aria-hidden
-                          className={`h-4 w-4 ${item.isTop ? "fill-[#d0a21a] text-[#d0a21a]" : "text-line"}`}
-                        />
-                      </button>
+                    <td
+                      className="max-w-md min-w-56 font-medium"
+                      data-complete={missing.length === 0}
+                    >
+                      <span className="line-clamp-2">
+                        {item.risk || <span className="text-ink-3">{t.empty}</span>}
+                      </span>
+                      {missing.length > 0 && (
+                        <span
+                          className="badge badge-red mt-1 px-[7px]! py-px! text-[10px]!"
+                          title={mn.register.missing(missing.join(", "))}
+                        >
+                          {t.incomplete(missing.length)}
+                        </span>
+                      )}
+                      {shown("dept") && item.dept && (
+                        <div className="text-[11.5px] font-normal text-ink-3">{item.dept}</div>
+                      )}
                     </td>
-                    <td className="text-center">
-                      <span
-                        className={`inline-block h-2.5 w-2.5 rounded-full ${
-                          missing.length ? "bg-grade-m" : "bg-grade-l"
-                        }`}
-                        title={
-                          missing.length
-                            ? mn.register.missing(missing.map((c) => c.label).join(", "))
-                            : mn.register.complete
-                        }
-                        data-complete={missing.length === 0}
-                      />
+                    <td className="min-w-32 text-[11.5px] text-ink-2">
+                      {typeLabel.get(item.typeId ?? "") ?? ""}
                     </td>
+                    <td className="text-center font-mono">{item.likelihood ?? "—"}</td>
+                    <td className="text-center font-mono">{item.impact ?? "—"}</td>
+                    <td className="text-center font-mono font-bold">{item.level ?? "—"}</td>
+                    {shown("response_type_id") && (
+                      <td className="min-w-36 text-[11.5px] text-ink-2">
+                        {responseLabel.get(item.responseTypeId ?? "") ?? "—"}
+                      </td>
+                    )}
+                    {shown("owner") && (
+                      <td className="min-w-28 text-[11.5px] text-ink-2">{item.owner || "—"}</td>
+                    )}
+                    {shown("is_top") && (
+                      <td className="text-center">
+                        <button
+                          type="button"
+                          aria-label={`${mn.register.item(item.seq)}: ${t.top}`}
+                          aria-pressed={item.isTop}
+                          disabled={!editable || !hydrated}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            change(item.id, { isTop: !item.isTop });
+                          }}
+                          className="disabled:cursor-default"
+                        >
+                          <Star
+                            aria-hidden
+                            className={`h-4 w-4 ${item.isTop ? "fill-[#d0a21a] text-[#d0a21a]" : "text-line"}`}
+                          />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -431,7 +473,10 @@ function RegisterView({
 
       {selected && (
         <ItemDrawer
+          key={selected.id}
           item={selected}
+          subtitle={`${initial.companyName} · ${initial.cycle.year}`}
+          topMin={initial.cycle.topMin}
           columns={initial.columns}
           refData={initial.ref}
           sections={sections}
@@ -458,8 +503,11 @@ function RegisterView({
         text={
           confirm?.kind === "delete"
             ? mn.register.deleteConfirm(confirm.seq)
-            : mn.register.submitConfirm
+            : ready
+              ? mn.register.checks.ready
+              : mn.register.checks.notReady
         }
+        confirmDisabled={confirm?.kind === "submit" && !ready}
         confirmLabel={confirm?.kind === "delete" ? mn.register.deleteItem : mn.register.submit}
         danger={confirm?.kind === "delete"}
         pending={busy}
@@ -468,7 +516,21 @@ function RegisterView({
           else void submit();
         }}
         onCancel={() => setConfirm(null)}
-      />
+      >
+        {confirm?.kind === "submit" && (
+          <div className="mb-4 flex flex-col gap-2" data-testid="submit-checks">
+            {checks.map(([ok, text]) => (
+              <div key={text} className="chk">
+                <span className={`ic ${ok ? "ok" : "bad"}`} aria-hidden>
+                  {ok ? "✓" : "!"}
+                </span>
+                {text}
+              </div>
+            ))}
+            {initial.overdue && <div className="note note-bad">{mn.register.checks.late}</div>}
+          </div>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

@@ -1,81 +1,34 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Lock, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
-import { CUSTOM_DATA_TYPES, type ColumnInput, type CycleDetail } from "@/lib/types";
+import { COLUMN_SECTIONS, type ColumnInput, type CycleDetail } from "@/lib/types";
 import type { LookupView } from "../status-chip";
-import { ErrorBox, Notice, inputClass, primaryButton, secondaryButton } from "./ui";
+import { ErrorBox, Notice, primaryButton } from "./ui";
 
-interface Row {
-  key: string;
-  label: string;
-  section: string;
-  dataType: string;
-  isRequired: boolean;
-  isEnabled: boolean;
-  isSystem: boolean;
-  isLocked: boolean;
-  /** Select options as stored; sent back unchanged unless the auditor edits them. */
-  options: { code: string; label: string }[] | null;
-  /** Select options as typed: one label per line. */
-  optionsText: string;
-  optionsEdited: boolean;
-  help: string;
-}
+type Column = CycleDetail["columns"][number];
 
-const toRows = (cols: CycleDetail["columns"]): Row[] =>
-  cols.map((c) => ({
-    key: c.key,
-    label: c.label,
-    section: c.section,
-    dataType: c.dataType,
-    isRequired: c.isRequired,
-    isEnabled: c.isEnabled,
-    isSystem: c.isSystem,
-    isLocked: c.isLocked,
-    options: c.options,
-    optionsText: (c.options ?? []).map((o) => o.label).join("\n"),
-    optionsEdited: false,
-    help: c.help ?? "",
-  }));
+const toInput = (c: Column): ColumnInput => ({
+  key: c.key,
+  label: c.label,
+  dataType: c.dataType,
+  isRequired: c.isRequired,
+  isEnabled: c.isEnabled,
+  options: c.dataType === "select" ? c.options : null,
+  help: c.help,
+});
 
-/**
- * Stored options go back as they are. Edited ones are rebuilt from the text, one per line, with
- * positional codes (o1, o2, ...): a draft has no stored values that refer to them.
- */
-function toInput(r: Row): ColumnInput {
-  const options =
-    r.dataType !== "select"
-      ? null
-      : !r.optionsEdited && r.options
-        ? r.options
-        : r.optionsText
-            .split("\n")
-            .map((l) => l.trim())
-            .filter(Boolean)
-            .map((label, i) => ({ code: `o${i + 1}`, label }));
-  return {
-    key: r.key,
-    label: r.label,
-    dataType: r.dataType,
-    isRequired: r.isRequired,
-    isEnabled: r.isEnabled,
-    options,
-    help: r.help || null,
-  };
-}
-
-function nextCustomKey(rows: Row[]): string {
+function nextCustomKey(columns: Column[]): string {
   let n = 1;
-  while (rows.some((r) => r.key === `custom_${n}`)) n++;
+  while (columns.some((c) => c.key === `custom_${n}`)) n++;
   return `custom_${n}`;
 }
 
 /**
- * The Багана tab: toggle, require and reorder the system columns (locked ones stay as they are),
- * and add, edit or delete custom columns. Saved as one list; editable only while draft.
+ * The «Загвар · баганууд» card, as in the sketch: the template's columns grouped by section, each
+ * shown or hidden with its checkbox and tagged Заавал (always shown), Автомат (computed) or
+ * Сонголттой; below them the cycle's own text columns. Saved as one list; editable only while draft.
  */
 export function ColumnsEditor({
   cycle,
@@ -88,13 +41,14 @@ export function ColumnsEditor({
   sections: Record<string, LookupView>;
   onSaved: (cycle: CycleDetail) => void;
   onDirtyChange: (dirty: boolean) => void;
-  /** Told when a save starts and ends, so the wizard runs one save at a time. */
+  /** Told when a save starts and ends, so the page runs one save at a time. */
   onPendingChange: (pending: boolean) => void;
 }) {
   const editable = cycle.status === "draft";
-  const [rows, setRowsState] = useState<Row[]>(() => toRows(cycle.columns));
-  // The revision these rows were loaded from; the server refuses a save over newer changes.
+  const [columns, setColumnsState] = useState<Column[]>(cycle.columns);
+  // The revision these columns were loaded from; the server refuses a save over newer changes.
   const [revision, setRevision] = useState(cycle.columnsRevision);
+  const [newLabel, setNewLabel] = useState("");
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -103,38 +57,27 @@ export function ColumnsEditor({
   const canEdit = editable && !pending;
   const t = mn.cycles.columns;
 
-  function setRows(next: Row[]) {
-    setRowsState(next);
+  function setColumns(next: Column[]) {
+    setColumnsState(next);
     setSaved(false);
     setDirty(true);
     onDirtyChange(true);
   }
 
-  function update(i: number, patch: Partial<Row>) {
-    setRows(
-      rows.map((r, j) => {
-        if (j !== i) return r;
-        const n = { ...r, ...patch };
-        if (!n.isEnabled) n.isRequired = false; // a hidden column cannot be required
-        return n;
-      }),
-    );
-  }
-
-  function move(i: number, delta: number) {
-    const j = i + delta;
-    if (j < 0 || j >= rows.length) return;
-    const next = [...rows];
-    [next[i], next[j]] = [next[j], next[i]];
-    setRows(next);
+  function show(key: string, on: boolean) {
+    setColumns(columns.map((c) => (c.key === key ? { ...c, isEnabled: on } : c)));
   }
 
   function addCustom() {
-    setRows([
-      ...rows,
+    const label = newLabel.trim();
+    if (!label) return;
+    setColumns([
+      ...columns,
       {
-        key: nextCustomKey(rows),
-        label: "",
+        id: "",
+        order: columns.length + 1,
+        key: nextCustomKey(columns),
+        label,
         section: "custom",
         dataType: "text",
         isRequired: false,
@@ -142,11 +85,10 @@ export function ColumnsEditor({
         isSystem: false,
         isLocked: false,
         options: null,
-        optionsText: "",
-        optionsEdited: true,
-        help: "",
+        help: null,
       },
     ]);
+    setNewLabel("");
   }
 
   async function save() {
@@ -155,7 +97,7 @@ export function ColumnsEditor({
     setError(null);
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycle.id}/columns`, {
       method: "PUT",
-      body: { columns: rows.map(toInput), revision },
+      body: { columns: columns.map(toInput), revision },
     });
     setPending(false);
     onPendingChange(false);
@@ -163,7 +105,7 @@ export function ColumnsEditor({
       setError(res);
       return;
     }
-    setRowsState(toRows(res.data.cycle.columns));
+    setColumnsState(res.data.cycle.columns);
     setRevision(res.data.cycle.columnsRevision);
     setSaved(true);
     setDirty(false);
@@ -171,154 +113,114 @@ export function ColumnsEditor({
     onSaved(res.data.cycle);
   }
 
+  const custom = columns.filter((c) => !c.isSystem);
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3" data-testid="columns-editor">
+      <div>
+        <h2 className="sec-t mb-1">{t.title}</h2>
+        <p className="text-xs leading-normal text-ink-3">{t.sub}</p>
+      </div>
       {!editable && <Notice>{mn.cycles.frozen}</Notice>}
-      <div className="card overflow-x-auto">
-        <table className="tbl" data-testid="columns-table">
-          <thead>
-            <tr>
-              <th>{t.order}</th>
-              <th>{t.label}</th>
-              <th>{t.section}</th>
-              <th>{t.dataType}</th>
-              <th className="text-center">{t.enabled}</th>
-              <th className="text-center">{t.required}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => {
-              const computed = r.dataType === "computed";
-              return (
-                <tr
-                  key={r.key}
-                  className={`align-top ${r.isEnabled ? "" : "text-ink-3"}`}
-                  data-column={r.key}
+      <div>
+        {COLUMN_SECTIONS.filter((s) => s !== "custom").map((section) => {
+          const group = columns.filter((c) => c.isSystem && c.section === section);
+          if (!group.length) return null;
+          return (
+            <div key={section} className="colgrp">
+              <div className="colgrp-h">
+                {sections[section]?.label ?? section}
+                <span className="text-[11px] font-normal text-ink-3">
+                  {group.filter((c) => c.isEnabled).length}/{group.length}
+                </span>
+              </div>
+              {group.map((c) => (
+                <label key={c.key} className="colrow" data-column={c.key}>
+                  <input
+                    type="checkbox"
+                    aria-label={`${c.label}: ${t.show}`}
+                    checked={c.isEnabled}
+                    disabled={!canEdit || c.isLocked}
+                    onChange={(e) => show(c.key, e.target.checked)}
+                  />
+                  <div>
+                    <div className="cl">{c.label}</div>
+                    {c.help && <div className="cd">{c.help}</div>}
+                  </div>
+                  {c.dataType === "computed" ? (
+                    <span className="tag auto">{t.auto}</span>
+                  ) : c.isLocked ? (
+                    <span className="tag lock">{t.locked}</span>
+                  ) : (
+                    <span className="tag">{t.optional}</span>
+                  )}
+                </label>
+              ))}
+            </div>
+          );
+        })}
+        <div className="colgrp">
+          <div className="colgrp-h">{sections.custom?.label ?? "custom"}</div>
+          {custom.map((c) => (
+            <div key={c.key} className="colrow" data-column={c.key}>
+              <span className="text-ink-3">+</span>
+              <div className="cl">{c.label}</div>
+              {editable ? (
+                <button
+                  type="button"
+                  className="tag"
+                  disabled={pending}
+                  aria-label={`${c.label}: ${t.remove}`}
+                  onClick={() => setColumns(columns.filter((x) => x.key !== c.key))}
                 >
-                  <td className="whitespace-nowrap">
-                    <span className="mr-1 inline-block w-5 text-right text-ink-3">{i + 1}</span>
-                    <button
-                      type="button"
-                      aria-label={`${r.label || r.key}: ${mn.common.moveUp}`}
-                      disabled={!canEdit || i === 0}
-                      onClick={() => move(i, -1)}
-                      className="rounded p-1 hover:bg-app disabled:opacity-30"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`${r.label || r.key}: ${mn.common.moveDown}`}
-                      disabled={!canEdit || i === rows.length - 1}
-                      onClick={() => move(i, 1)}
-                      className="rounded p-1 hover:bg-app disabled:opacity-30"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                  </td>
-                  <td>
-                    {r.isSystem ? (
-                      <span className="inline-flex items-center gap-1" title={r.help || undefined}>
-                        {r.label}
-                        {r.isLocked && (
-                          <Lock aria-label={t.locked} className="h-3.5 w-3.5 text-ink-3" />
-                        )}
-                      </span>
-                    ) : (
-                      <div className="flex flex-col gap-1">
-                        <input
-                          aria-label={`${t.label} (${r.key})`}
-                          value={r.label}
-                          maxLength={200}
-                          disabled={!canEdit}
-                          onChange={(e) => update(i, { label: e.target.value })}
-                          className={inputClass}
-                        />
-                        {r.dataType === "select" && (
-                          <label className="flex flex-col gap-1 text-xs text-ink-2">
-                            {t.options} ({t.optionsHint})
-                            <textarea
-                              rows={3}
-                              value={r.optionsText}
-                              disabled={!canEdit}
-                              onChange={(e) =>
-                                update(i, { optionsText: e.target.value, optionsEdited: true })
-                              }
-                              className={inputClass}
-                            />
-                          </label>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                  <td className="text-ink-2">{sections[r.section]?.label ?? r.section}</td>
-                  <td>
-                    {r.isSystem ? (
-                      <span className="text-ink-2">
-                        {computed
-                          ? t.computed
-                          : t.dataTypes[r.dataType as keyof typeof t.dataTypes]}
-                      </span>
-                    ) : (
-                      <select
-                        aria-label={`${t.dataType} (${r.key})`}
-                        value={r.dataType}
-                        disabled={!canEdit}
-                        onChange={(e) => update(i, { dataType: e.target.value })}
-                        className={inputClass}
-                      >
-                        {CUSTOM_DATA_TYPES.map((d) => (
-                          <option key={d} value={d}>
-                            {t.dataTypes[d]}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </td>
-                  <td className="text-center">
-                    <input
-                      type="checkbox"
-                      aria-label={`${r.label || r.key}: ${t.enabled}`}
-                      checked={r.isEnabled}
-                      disabled={!canEdit || r.isLocked}
-                      onChange={(e) => update(i, { isEnabled: e.target.checked })}
-                    />
-                  </td>
-                  <td className="text-center">
-                    <input
-                      type="checkbox"
-                      aria-label={`${r.label || r.key}: ${t.required}`}
-                      checked={r.isRequired}
-                      disabled={!canEdit || r.isLocked || computed || !r.isEnabled}
-                      onChange={(e) => update(i, { isRequired: e.target.checked })}
-                    />
-                  </td>
-                  <td>
-                    {!r.isSystem && editable && (
-                      <button
-                        type="button"
-                        aria-label={`${r.label || r.key}: ${mn.common.delete}`}
-                        disabled={pending}
-                        onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                        className="rounded p-1 text-bad hover:bg-bad-soft"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  {t.remove}
+                </button>
+              ) : (
+                <span className="tag">{t.dataTypes[c.dataType]}</span>
+              )}
+            </div>
+          ))}
+          {editable ? (
+            <div className="colrow">
+              <span className="text-ink-3">+</span>
+              <input
+                className="in"
+                aria-label={t.newLabel}
+                placeholder={t.newPlaceholder}
+                maxLength={200}
+                value={newLabel}
+                disabled={!canEdit}
+                onChange={(e) => setNewLabel(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addCustom();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={addCustom}
+                disabled={!canEdit || !newLabel.trim()}
+              >
+                {t.add}
+              </button>
+            </div>
+          ) : (
+            custom.length === 0 && (
+              <div className="colrow">
+                <span />
+                <span className="text-ink-3">{t.noCustom}</span>
+                <span />
+              </div>
+            )
+          )}
+        </div>
       </div>
       <ErrorBox error={error} />
       {editable && (
         <div className="flex items-center gap-3">
-          <button type="button" className={secondaryButton} onClick={addCustom} disabled={pending}>
-            + {t.addCustom}
-          </button>
           <button
             type="button"
             className={primaryButton}

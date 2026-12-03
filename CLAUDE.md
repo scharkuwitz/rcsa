@@ -48,7 +48,7 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
   found. Client components call relative `/api/...` via `lib/api-client.ts`.
 - Design system (from the HTML sketch in `appendix/`): tokens in `app/globals.css` `@theme`
   (`bg-card`, `text-ink-3`, `border-line`, `bg-pri`, grade marks) plus component classes (`.btn`,
-  `.card`, `.kpi`, `.tbl`, `.badge`, `.in`, `.note`, `.hm`, `.seg`, `.ref-t`). Use them, not raw Tailwind
+  `.card`, `.kpi`, `.tbl`, `.badge`, `.in`, `.note`, `.hm`, `.seg`, `.ref-t`, `.colgrp`, `.tag`, `.fg`/`.fld`, `.pi`, `.nl`, `.chk`). Use them, not raw Tailwind
   palettes. The accent is the logo's indigo (`pri`) with a little gold. `components/app-shell.tsx` is
   the white sidebar with `app/logo_blue.png` + top bar; the menu per role is in `components/nav.tsx`.
 - Auth will move to the host application: this app is to be embedded in a main Next app that owns
@@ -63,13 +63,22 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
 
 - Roles: `group_auditor` sees every cycle and company, never writes items; `risk_manager` sees only
   their own company's registers and never draft cycles.
-- Cycle `draft → open → closed`. Publish freezes columns, reference version and company set;
-  after that only due date and note change. Close makes every register read-only.
+- Cycle `draft → open → closed`. «Шинэ хуваарь» creates a draft at once (next year, Sep 1–Oct 31)
+  and opens the one-page setup (info, companies, columns; no tabs). Columns follow the sketch's
+  template: Заавал (locked: always shown), Автомат (computed), Сонголттой (shown or hidden); the
+  auditor only shows/hides them and adds text columns — "required" comes from the template. Publish
+  freezes columns, reference version and company set; after that only due date and note change.
+  Close makes every register read-only.
 - Reference: an auditor's save never edits a version in place; it writes a new current version
   (`v2`, `v3`, ...), draft cycles move to it, published cycles keep theirs. A risk type with risks
   recorded under its code cannot be deleted. The seed makes `v1` current only when none is.
 - Register `draft → open` (publish) `→ in_progress` (first item, same transaction) `→ sent` (submit:
-  ≥1 item, required columns filled, TOP count ≥ top_min; every failure is returned). Sent is read-only.
+  ≥1 item, required columns filled, TOP count ≥ top_min while the TOP column is shown; every failure
+  is returned). Grades above L also need «шаардлагатай эсэх» = Тийм, measures, owner and due date,
+  and may not be accepted (methodology 2.4.1; `rules.plan_errors`). Sent is read-only.
+- The risk drawer mirrors the sketch's form: 1–5 pickers for likelihood/impact with live level and
+  grade, numbered lists for current controls and planned measures (stored as `1. …
+2. …`).
 - Autosave PATCHes changed fields with the `updatedAt` last seen; a newer row is 409. The server
   computes level = L×I and rank/grade from the matrix (non-linear lookup).
 - Language: codes and identifiers English; user-visible text Mongolian (`frontend/src/lib/i18n/mn.ts`,

@@ -91,6 +91,12 @@ class register:  # noqa: N801
     no_items = "Дор хаяж нэг эрсдэл бүртгэнэ үү"
     stale = "Энэ эрсдэлийг өөр хэрэглэгч өөрчилсөн байна. Хуудсыг дахин ачаалж, өөрчлөлтөө дахин оруулна уу"
     bad_ref = "Сонгосон утга энэ циклийн лавлагаанд хамаарахгүй байна"
+    plan_required = "M7–C25 эрсдэлд арга хэмжээ заавал"
+    accept_not_allowed = "M7–C25 эрсдэлийг хүлээн зөвшөөрөх боломжгүй"
+
+    @staticmethod
+    def rule(seq: int, message: str) -> str:
+        return f"№{seq}: {message}"
 
     @staticmethod
     def transition(a: str, b: str) -> str:

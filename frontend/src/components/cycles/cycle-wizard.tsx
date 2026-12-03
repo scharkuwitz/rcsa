@@ -23,10 +23,12 @@ import {
 const TABS = ["info", "columns", "companies"] as const;
 type Tab = (typeof TABS)[number];
 type Action = "publish" | "close" | "delete";
+const STEP = { draft: 0, open: 1, closed: 2 } as const;
 
 /**
- * Cycle setup: the three tabs (Үндсэн мэдээлэл, Багана, Компаниуд) and the lifecycle actions.
- * Each tab saves on its own; publishing waits until no tab has unsaved changes.
+ * Cycle setup on one page, as in the sketch: Үндсэн мэдээлэл and Хамрах компани on the left, the
+ * column template on the right, and the lifecycle actions. Each card ("tab" below) saves on its own;
+ * publishing waits until no card has unsaved changes.
  */
 export function CycleWizard({
   initial,
@@ -43,13 +45,12 @@ export function CycleWizard({
 }) {
   const router = useRouter();
   const [cycle, setCycle] = useState(initial);
-  const [tab, setTab] = useState<Tab>("info");
   const [confirm, setConfirm] = useState<Action | null>(null);
   const [pending, setPending] = useState(false);
-  // A tab save in flight: other tabs and the lifecycle actions wait for it, so responses cannot
-  // arrive out of order and an older snapshot can never replace a newer one.
-  const [saving, setSaving] = useState(false);
-  const busy = pending || saving;
+  // The card whose save is in flight: the other cards and the lifecycle actions wait for it, so
+  // responses cannot arrive out of order and an older snapshot can never replace a newer one.
+  const [saving, setSaving] = useState<Tab | null>(null);
+  const busy = pending || saving !== null;
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The revision the open publish confirmation was shown for; publish sends exactly this one.
@@ -167,9 +168,9 @@ export function CycleWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function onPendingChange(p: boolean) {
+  function onPendingChange(from: Tab, p: boolean) {
     if (p) epoch.current += 1;
-    setSaving(p);
+    setSaving(p ? from : null);
   }
 
   async function run(action: Action) {
@@ -213,6 +214,15 @@ export function CycleWizard({
 
   if (revoked) return null;
 
+  const card = (k: Tab, children: React.ReactNode) => (
+    <section className="card card-body" data-testid={`card-${k}`}>
+      {/* Another card's save in flight locks this one (see `saving`). */}
+      <fieldset disabled={saving !== null && saving !== k} className="min-w-0">
+        {children}
+      </fieldset>
+    </section>
+  );
+
   return (
     <div className="flex flex-col gap-5">
       <header className="page-head">
@@ -221,16 +231,14 @@ export function CycleWizard({
             ← {t.back}
           </Link>
           <div className="flex flex-wrap items-center gap-3">
-            <h1>
-              {cycle.year} · {cycle.title}
-            </h1>
+            <h1>{cycle.title}</h1>
             <span data-testid="cycle-status">
               <StatusChip lookup={cycleStatus[cycle.status]} code={cycle.status} />
             </span>
           </div>
           <p>
-            {t.startDate}: {cycle.startDate} · {t.dueDate}: {cycle.dueDate} · {t.companyCount}:{" "}
-            {cycle.companies.length} · v{cycle.refVersion.name.replace(/^v/, "")}
+            {t.lead[cycle.status]} {cycle.year} · {t.companyCount}: {cycle.companies.length} · v
+            {cycle.refVersion.name.replace(/^v/, "")}
             {cycle.sentAt && ` · ${t.sentAt}: ${formatDateTime(cycle.sentAt)}`}
             {cycle.closedAt && ` · ${t.closedAt}: ${formatDateTime(cycle.closedAt)}`}
           </p>
@@ -273,6 +281,17 @@ export function CycleWizard({
           )}
         </div>
       </header>
+      <div className="stepper" aria-label={mn.cycles.status}>
+        {t.steps.map((label, i) => (
+          <span
+            key={label}
+            className={i === STEP[cycle.status] ? "on" : i < STEP[cycle.status] ? "done" : ""}
+            aria-current={i === STEP[cycle.status] ? "step" : undefined}
+          >
+            {label}
+          </span>
+        ))}
+      </div>
       {anyDirty && cycle.status !== "closed" && (
         <p className="text-[12.5px] text-warn">
           {cycle.status === "draft" ? mn.cycles.unsaved : mn.cycles.unsavedClose}
@@ -281,73 +300,48 @@ export function CycleWizard({
       <ErrorBox error={error} />
       {notice && <Notice>{notice}</Notice>}
 
-      <div role="tablist" className="seg w-fit">
-        {TABS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            id={`tab-${k}`}
-            aria-selected={tab === k}
-            aria-controls={`panel-${k}`}
-            onClick={() => setTab(k)}
-            disabled={saving && tab !== k}
-            className="disabled:opacity-50"
-          >
-            {t.tabs[k]}
-            {dirty[k] && <span className="text-grade-m">●</span>}
-          </button>
-        ))}
-      </div>
-
-      {/* All panels stay mounted, so unsaved edits survive switching tabs. */}
-      <div>
-        <section role="tabpanel" id="panel-info" aria-labelledby="tab-info" hidden={tab !== "info"}>
-          <div className="card card-body max-w-2xl">
-            <CycleInfoForm
-              key={keys.info}
-              mode="edit"
-              cycleId={cycle.id}
-              status={cycle.status}
-              initial={cycle}
-              revision={cycle.infoRevision}
-              onSaved={(c) => onSaved("info", c)}
-              onDirtyChange={(d) => markDirty("info", d)}
-              onPendingChange={onPendingChange}
-            />
-          </div>
-        </section>
-        <section
-          role="tabpanel"
-          id="panel-columns"
-          aria-labelledby="tab-columns"
-          hidden={tab !== "columns"}
-        >
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-4">
+          {card(
+            "info",
+            <>
+              <h2 className="sec-t mb-3">{t.infoCard}</h2>
+              <CycleInfoForm
+                key={keys.info}
+                cycleId={cycle.id}
+                status={cycle.status}
+                initial={cycle}
+                revision={cycle.infoRevision}
+                onSaved={(c) => onSaved("info", c)}
+                onDirtyChange={(d) => markDirty("info", d)}
+                onPendingChange={(p) => onPendingChange("info", p)}
+              />
+            </>,
+          )}
+          {card(
+            "companies",
+            <CompaniesEditor
+              key={keys.companies}
+              cycle={cycle}
+              companies={companies}
+              companyStatus={companyStatus}
+              onSaved={(c) => onSaved("companies", c)}
+              onDirtyChange={(d) => markDirty("companies", d)}
+              onPendingChange={(p) => onPendingChange("companies", p)}
+            />,
+          )}
+        </div>
+        {card(
+          "columns",
           <ColumnsEditor
             key={keys.columns}
             cycle={cycle}
             sections={sections}
             onSaved={(c) => onSaved("columns", c)}
             onDirtyChange={(d) => markDirty("columns", d)}
-            onPendingChange={onPendingChange}
-          />
-        </section>
-        <section
-          role="tabpanel"
-          id="panel-companies"
-          aria-labelledby="tab-companies"
-          hidden={tab !== "companies"}
-        >
-          <CompaniesEditor
-            key={keys.companies}
-            cycle={cycle}
-            companies={companies}
-            companyStatus={companyStatus}
-            onSaved={(c) => onSaved("companies", c)}
-            onDirtyChange={(d) => markDirty("companies", d)}
-            onPendingChange={onPendingChange}
-          />
-        </section>
+            onPendingChange={(p) => onPendingChange("columns", p)}
+          />,
+        )}
       </div>
 
       <ConfirmDialog

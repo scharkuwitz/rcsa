@@ -1,9 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
+import { useHydrated } from "@/lib/use-hydrated";
 import type { CycleDetail, CycleStatus, InfoField } from "@/lib/types";
 import { ErrorBox, Notice, inputClass, primaryButton } from "./ui";
 
@@ -39,39 +39,31 @@ function toBody(d: Draft): CycleInfo {
 }
 
 /** Fields the auditor may change in each status (mirrors assertInfoEditable on the server). */
-function editableFields(status: CycleStatus | "new"): readonly InfoField[] {
-  if (status === "new" || status === "draft") {
-    return ["year", "title", "startDate", "dueDate", "topMin", "note"];
-  }
+function editableFields(status: CycleStatus): readonly InfoField[] {
+  if (status === "draft") return ["year", "title", "startDate", "dueDate", "topMin", "note"];
   return status === "open" ? ["dueDate", "note"] : [];
 }
 
-/**
- * The Үндсэн мэдээлэл form. In "create" mode it creates the draft and opens it; in "edit" mode it
- * sends only the fields that changed.
- */
+/** The Үндсэн мэдээлэл card of a cycle: sends only the fields that changed. */
 export function CycleInfoForm({
-  mode,
   initial,
-  status = "draft",
+  status,
   cycleId,
-  revision: initialRevision = "",
+  revision: initialRevision,
   onSaved,
   onDirtyChange,
   onPendingChange,
 }: {
-  mode: "create" | "edit";
   initial: CycleInfo;
-  /** Edit mode: the info revision `initial` was loaded at; a save over newer edits is a 409. */
-  revision?: string;
-  status?: CycleStatus;
-  cycleId?: string;
-  onSaved?: (cycle: CycleDetail) => void;
-  onDirtyChange?: (dirty: boolean) => void;
-  /** Edit mode: told when a save starts and ends, so the wizard runs one save at a time. */
-  onPendingChange?: (pending: boolean) => void;
+  /** The info revision `initial` was loaded at; a save over newer edits is a 409. */
+  revision: string;
+  status: CycleStatus;
+  cycleId: string;
+  onSaved: (cycle: CycleDetail) => void;
+  onDirtyChange: (dirty: boolean) => void;
+  /** Told when a save starts and ends, so the page runs one save at a time. */
+  onPendingChange: (pending: boolean) => void;
 }) {
-  const router = useRouter();
   const [saved, setSaved] = useState<Draft>(() => toDraft(initial));
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
@@ -79,66 +71,30 @@ export function CycleInfoForm({
   const [savedAt, setSavedAt] = useState(false);
   const [revision, setRevision] = useState(initialRevision);
   // The submit handler only exists after hydration; until then a click would be a native submit.
-  const hydrated = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false,
-  );
-  // Next keeps a page it navigated away from mounted but hidden (and shows it again on Back);
-  // hiding runs effect cleanups. After a create that finished and navigated away, the hidden form
-  // is unlocked for a later visit; a create still in flight keeps it locked until it settles.
-  const visible = useRef(false);
-  const createdAndLeft = useRef(false);
-  useEffect(() => {
-    visible.current = true;
-    return () => {
-      visible.current = false;
-      if (createdAndLeft.current) {
-        createdAndLeft.current = false;
-        setPending(false);
-      }
-    };
-  }, []);
-  const editable = editableFields(mode === "create" ? "new" : status);
+  const hydrated = useHydrated();
+  const editable = editableFields(status);
   const changed = (Object.keys(draft) as InfoField[]).filter((k) => draft[k] !== saved[k]);
 
   function set(field: InfoField, value: string) {
     const next = { ...draft, [field]: value };
     setDraft(next);
     setSavedAt(false);
-    onDirtyChange?.((Object.keys(next) as InfoField[]).some((k) => next[k] !== saved[k]));
+    onDirtyChange((Object.keys(next) as InfoField[]).some((k) => next[k] !== saved[k]));
   }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setPending(true);
     setError(null);
-    if (mode === "create") {
-      const res = await api<{ id: string }>("/api/cycles", { method: "POST", body: toBody(draft) });
-      if (res.ok) {
-        // Leave a blank form behind for Back, not the submitted one (it could be created twice).
-        setDraft(toDraft(initial));
-        if (visible.current) {
-          createdAndLeft.current = true; // unlocked once this page is hidden
-          router.push(`/auditor/cycles/${res.data.id}`);
-        } else {
-          setPending(false); // the auditor already left: do not pull them to the new cycle
-        }
-        return;
-      }
-      setError(res);
-      setPending(false);
-      return;
-    }
     const body = toBody(draft);
     const patch = { ...Object.fromEntries(changed.map((k) => [k, body[k]])), revision };
-    onPendingChange?.(true);
+    onPendingChange(true);
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycleId}`, {
       method: "PATCH",
       body: patch,
     });
     setPending(false);
-    onPendingChange?.(false);
+    onPendingChange(false);
     if (!res.ok) {
       setError(res);
       return;
@@ -148,8 +104,8 @@ export function CycleInfoForm({
     setSaved(next);
     setDraft(next);
     setSavedAt(true);
-    onDirtyChange?.(false);
-    onSaved?.(res.data.cycle);
+    onDirtyChange(false);
+    onSaved(res.data.cycle);
   }
 
   const field = (name: InfoField) => ({
@@ -162,49 +118,58 @@ export function CycleInfoForm({
 
   return (
     <form method="post" onSubmit={onSubmit} className="flex flex-col gap-4">
-      {mode === "edit" && status === "open" && <Notice>{mn.cycles.openEditable}</Notice>}
-      {mode === "edit" && status === "closed" && <Notice>{mn.cycles.closedReadOnly}</Notice>}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[8rem_1fr]">
-        <label className="lbl flex flex-col gap-1.5">
-          {mn.cycles.year}
-          <input type="number" min={2000} max={2100} required {...field("year")} />
-        </label>
-        <label className="lbl flex flex-col gap-1.5">
-          {mn.cycles.titleField}
+      {status === "open" && <Notice>{mn.cycles.openEditable}</Notice>}
+      {status === "closed" && <Notice>{mn.cycles.closedReadOnly}</Notice>}
+      <div className="fg">
+        <label className="fld wide">
+          <span className="fl">
+            {mn.cycles.titleField}{" "}
+            <span aria-hidden className="req">
+              *
+            </span>
+          </span>
           <input type="text" maxLength={200} required {...field("title")} />
         </label>
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <label className="lbl flex flex-col gap-1.5">
-          {mn.cycles.startDate}
-          <input type="date" required {...field("startDate")} />
+        <label className="fld">
+          <span className="fl">{mn.cycles.year}</span>
+          <input type="number" min={2000} max={2100} required {...field("year")} />
         </label>
-        <label className="lbl flex flex-col gap-1.5">
-          {mn.cycles.dueDate}
-          <input type="date" required min={draft.startDate} {...field("dueDate")} />
-        </label>
-        <label className="lbl flex flex-col gap-1.5">
-          {mn.cycles.topMin}
+        <label className="fld">
+          <span className="fl">{mn.cycles.topMin}</span>
           <input type="number" min={0} max={100} required {...field("topMin")} />
         </label>
+        <label className="fld">
+          <span className="fl">
+            {mn.cycles.startDate}{" "}
+            <span aria-hidden className="req">
+              *
+            </span>
+          </span>
+          <input type="date" required {...field("startDate")} />
+        </label>
+        <label className="fld">
+          <span className="fl">
+            {mn.cycles.dueDate}{" "}
+            <span aria-hidden className="req">
+              *
+            </span>
+          </span>
+          <input type="date" required min={draft.startDate} {...field("dueDate")} />
+        </label>
+        <label className="fld wide">
+          <span className="fl">{mn.cycles.note}</span>
+          <textarea rows={3} maxLength={2000} {...field("note")} />
+        </label>
       </div>
-      <label className="lbl flex flex-col gap-1.5">
-        {mn.cycles.note}
-        <textarea rows={3} maxLength={2000} {...field("note")} />
-      </label>
       <ErrorBox error={error} />
       {editable.length > 0 && (
         <div className="flex items-center gap-3">
           <button
             type="submit"
             className={primaryButton}
-            disabled={!hydrated || pending || (mode === "edit" && changed.length === 0)}
+            disabled={!hydrated || pending || changed.length === 0}
           >
-            {pending
-              ? mn.common.saving
-              : mode === "create"
-                ? mn.cycles.createSubmit
-                : mn.common.save}
+            {pending ? mn.common.saving : mn.common.save}
           </button>
           {savedAt && (
             <span className="text-[12.5px] font-medium text-ok" role="status">
