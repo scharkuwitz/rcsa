@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import auth, cycles, dashboard, db, registers
+from . import auth, cycles, dashboard, db, reference, registers
 from .http import (
     NO_STORE,
     HttpError,
@@ -28,7 +28,7 @@ app = FastAPI(title="RCSA API", lifespan=lifespan, docs_url="/api/docs", openapi
 app.add_exception_handler(HttpError, http_error_handler)
 app.add_exception_handler(RequestValidationError, validation_handler)
 app.add_exception_handler(Exception, unhandled_handler)
-for module in (auth, cycles, registers, dashboard):
+for module in (auth, cycles, registers, dashboard, reference):
     app.include_router(module.router)
 
 

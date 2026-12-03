@@ -1,9 +1,9 @@
-"""Read-only views: the auditor's cycle dashboard and the reference (methodology) data."""
+"""Read-only view: the auditor's cycle dashboard."""
 
 from fastapi import APIRouter, Depends
 
 from . import db, rules
-from .http import HttpError, User, auditor, current_user, parse_id
+from .http import HttpError, User, auditor, parse_id
 from .registers import load_ref
 
 router = APIRouter(prefix="/api")
@@ -86,14 +86,3 @@ async def cycle_dashboard(cycle_id: str, _: User = Depends(auditor)):
         ],
         "ref": ref,
     }
-
-
-@router.get("/reference")
-async def reference(_: User = Depends(current_user)):
-    """The current reference version: risk types, scales, matrix, grades and response types."""
-    async with db.tx("repeatable_read") as con:
-        v = await con.fetchrow("SELECT id, name FROM ref_versions WHERE is_current LIMIT 1")
-        if v is None:
-            raise HttpError(404, "No current reference version")
-        ref = await load_ref(con, v["id"])
-    return {"reference": {"version": v["name"], **ref}}

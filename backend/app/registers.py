@@ -163,11 +163,18 @@ async def list_registers(user: User = Depends(current_user)):
 
 
 async def load_ref(con, ref_id: str) -> dict:
-    pick = 'SELECT id, code, label, description FROM {} WHERE ref_version_id = $1 ORDER BY "order"'
-    types = await con.fetch(pick.format("ref_risk_types"), ref_id)
-    responses = await con.fetch(pick.format("ref_response_types"), ref_id)
+    types = await con.fetch(
+        'SELECT id, code, label, description FROM ref_risk_types WHERE ref_version_id = $1 ORDER BY "order"',
+        ref_id,
+    )
+    responses = await con.fetch(
+        """SELECT id, code, label, label_en AS "labelEn", description FROM ref_response_types
+           WHERE ref_version_id = $1 ORDER BY "order" """,
+        ref_id,
+    )
     scales = await con.fetch(
-        "SELECT kind, score, label, description FROM ref_scales WHERE ref_version_id = $1 ORDER BY kind, score",
+        """SELECT kind, score, label, description, frequency FROM ref_scales
+           WHERE ref_version_id = $1 ORDER BY kind, score""",
         ref_id,
     )
     cells = await con.fetch(

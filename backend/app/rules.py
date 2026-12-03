@@ -317,3 +317,85 @@ def compute_score(cells: list[dict], likelihood: int | None, impact: int | None)
     if cell is None:
         raise ValueError(f"Matrix has no cell for likelihood {likelihood} and impact {impact}")
     return {"level": likelihood * impact, "rank": cell["rank"], "grade": cell["gradeCode"]}
+
+
+# ---------- reference (methodology) edits ----------
+
+GRADE_CODES = ("L", "M", "H", "C")
+SCALE_KINDS = ("probability", "impact")
+
+
+def reference_errors(
+    doc: dict, current_types: dict[str, str], response_codes: set[str], usage: dict[str, int]
+) -> list[str]:
+    """Problems that stop a reference edit from being saved, every one of them (Mongolian).
+
+    `doc` is the edited reference (the request body); `current_types` (code → label) and
+    `response_codes` are the current version's; `usage` counts the risks recorded under each risk-type code. Fixed parts keep
+    their shape: 5 scores per scale, the 4 grades, the response types and all 25 matrix cells.
+    """
+    v = mn.reference
+    errors: list[str] = []
+
+    def add(msg: str) -> None:
+        if msg not in errors:
+            errors.append(msg)
+
+    if any(not s.strip() for s in doc["methodology"]["process"]):
+        add(v.empty_step)
+    if any(not t["term"].strip() for t in doc["terms"]):
+        add(v.empty_term)
+
+    types = doc["riskTypes"]
+    labels = [t["label"].strip() for t in types]
+    if not types:
+        add(v.no_types)
+    if any(not x for x in labels):
+        add(v.empty_type)
+    if len({x.casefold() for x in labels if x}) != len([x for x in labels if x]):
+        add(v.duplicate_type)
+    kept = [t["code"] for t in types if t["code"] is not None]
+    if len(set(kept)) != len(kept) or not set(kept) <= current_types.keys():
+        add(v.bad_structure)
+    for code in sorted(current_types.keys() - set(kept)):
+        if usage.get(code):
+            add(v.used_type(current_types[code], usage[code]))
+
+    scales = doc["scales"]
+    if sorted((s["kind"], s["score"]) for s in scales) != [
+        (k, n) for k in sorted(SCALE_KINDS) for n in range(1, 6)
+    ]:
+        add(v.bad_structure)
+    if any(not s["label"].strip() for s in scales):
+        add(v.empty_scale)
+
+    grades = doc["grades"]
+    if sorted(g["code"] for g in grades) != sorted(GRADE_CODES):
+        add(v.bad_structure)
+    if any(not g["label"].strip() for g in grades):
+        add(v.empty_grade)
+
+    responses = doc["responseTypes"]
+    codes = [r["code"] for r in responses]
+    if len(set(codes)) != len(codes) or set(codes) != response_codes:
+        add(v.bad_structure)
+    if any(not r["label"].strip() for r in responses):
+        add(v.empty_response)
+
+    cells = doc["matrixCells"]
+    if sorted((c["likelihood"], c["impact"]) for c in cells) != [
+        (p, i) for p in range(1, 6) for i in range(1, 6)
+    ]:
+        add(v.bad_structure)
+    if any(c["gradeCode"] not in GRADE_CODES for c in cells):
+        add(v.bad_structure)
+    ranks = [c["rank"] for c in cells]
+    if any(not 1 <= r <= 25 for r in ranks) or len(set(ranks)) != len(ranks):
+        add(v.bad_ranks)
+    return errors
+
+
+def next_version_name(names: list[str]) -> str:
+    """v1, v2, ...: one past the highest numbered name."""
+    numbers = [int(m.group(1)) for n in names if (m := re.fullmatch(r"v(\d+)", n))]
+    return f"v{max(numbers, default=0) + 1}"

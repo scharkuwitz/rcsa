@@ -78,7 +78,7 @@ export function NavItems({ role, horizontal }: { role: RoleCode; horizontal?: bo
       {NAV[role].map(({ href, label, icon: Icon, match }) => (
         <li key={href}>
           <Link href={href} className="nav-item" aria-current={match(path) ? "page" : undefined}>
-            <Icon aria-hidden className="h-4 w-4 shrink-0 opacity-85" />
+            <Icon aria-hidden className="h-4 w-4 shrink-0" />
             <span>{label}</span>
           </Link>
         </li>

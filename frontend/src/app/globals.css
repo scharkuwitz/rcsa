@@ -1,27 +1,28 @@
 @import "tailwindcss";
 
 /*
- * Design system (from the RCSA HTML sketch): navy sidebar, light app surface, white cards,
- * one blue accent, Roboto + Roboto Mono. Tokens are Tailwind theme values (bg-card, text-ink-3,
- * border-line, ...); the component classes below are shared by every screen.
+ * Design system (from the RCSA HTML sketch, in the МАКС Групп colours): a white sidebar with the
+ * logo, a light app surface, white cards, the logo's indigo as the one accent with a touch of gold,
+ * Roboto + Roboto Mono. Tokens are Tailwind theme values (bg-card, text-ink-3, border-line, ...);
+ * the component classes below are shared by every screen.
  */
 @theme {
   --font-sans: "Roboto Variable", system-ui, sans-serif;
   --font-mono: "Roboto Mono Variable", ui-monospace, monospace;
 
-  --color-nav: #2d4a8e;
-  --color-nav-ink: #c9d2e8;
-  --color-bg: #eef1f6;
-  --color-app: #f4f6fa;
+  --color-gold: #c4a052;
+  --color-bg: #f3f4f8;
+  --color-app: #f6f7fa;
   --color-card: #ffffff;
   --color-line: #e4e8f0;
   --color-line-2: #eef1f6;
   --color-ink: #18202f;
   --color-ink-2: #4e5870;
   --color-ink-3: #5f6880;
-  --color-pri: #5578ce;
-  --color-pri-h: #4568bf;
-  --color-pri-soft: #edf0fb;
+  /* The logo's indigo. */
+  --color-pri: #3a4599;
+  --color-pri-h: #2e3780;
+  --color-pri-soft: #eef0fa;
   --color-ok: #2d7a54;
   --color-ok-soft: #eaf5f0;
   --color-warn: #a86a1f;
@@ -207,6 +208,7 @@ body {
     border: 1px solid var(--color-line);
     border-radius: 14px;
     background: var(--color-card);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
   }
   .card-head {
     display: flex;
@@ -236,8 +238,8 @@ body {
       box-shadow 0.12s;
   }
   .card-link:hover {
-    border-color: var(--color-pri);
-    box-shadow: 0 2px 10px rgb(40 60 120 / 0.06);
+    border-color: #b9bfe2;
+    box-shadow: 0 4px 14px rgb(58 69 153 / 0.08);
   }
   .empty {
     padding: 36px 20px;
@@ -257,6 +259,7 @@ body {
     border-radius: 12px;
     background: var(--color-card);
     padding: 14px 16px;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
   }
   .kpi .k {
     display: flex;
@@ -302,8 +305,8 @@ body {
     color: #3d475c;
   }
   .badge-blue {
-    background: #edf0fb;
-    color: #3a5aaa;
+    background: var(--color-pri-soft);
+    color: var(--color-pri);
   }
   .badge-amber {
     background: #fdf4e6;
@@ -431,9 +434,9 @@ body {
     line-height: 1.5;
   }
   .note-info {
-    border: 1px solid #d6def6;
+    border: 1px solid #d5d9f0;
     background: var(--color-pri-soft);
-    color: #2e4a9a;
+    color: #2e3780;
   }
   .note-warn {
     border: 1px solid #f0d9b5;
@@ -480,32 +483,101 @@ body {
 
   /* ---------- sidebar ---------- */
   .nav-item {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     white-space: nowrap;
-    border-radius: 8px;
-    padding: 7px 10px;
-    font-size: 12.5px;
+    border-radius: 9px;
+    padding: 8px 11px;
+    font-size: 13px;
     font-weight: 500;
-    color: var(--color-nav-ink);
-    transition: background 0.12s;
+    color: var(--color-ink-2);
+    transition:
+      background 0.12s,
+      color 0.12s;
+  }
+  .nav-item svg {
+    color: var(--color-ink-3);
   }
   .nav-item:hover {
-    background: rgb(255 255 255 / 0.06);
-    color: #fff;
+    background: var(--color-app);
+    color: var(--color-ink);
   }
   .nav-item[aria-current="page"] {
-    background: rgb(255 255 255 / 0.15);
-    color: #fff;
+    background: var(--color-pri-soft);
+    color: var(--color-pri);
+    font-weight: 600;
+  }
+  .nav-item[aria-current="page"] svg {
+    color: var(--color-pri);
+  }
+  /* A gold mark beside the current entry (vertical menu only). */
+  .nav-v .nav-item[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: -12px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--color-gold);
   }
   .nav-cap {
-    padding: 11px 10px 5px;
-    font-size: 9px;
+    padding: 14px 11px 6px;
+    font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: rgb(255 255 255 / 0.45);
+    color: var(--color-ink-3);
+  }
+
+  /* ---------- reference (methodology) tables ---------- */
+  .ref-t tbody th {
+    border-bottom: 1px solid var(--color-line-2);
+    padding: 10px 12px 10px 18px;
+    text-align: left;
+    vertical-align: top;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+  .ref-t tbody td {
+    vertical-align: top;
+    line-height: 1.55;
+    color: var(--color-ink-2);
+  }
+  .ref-t tbody td:first-child,
+  .ref-t thead th:first-child {
+    padding-left: 18px;
+  }
+  .ref-t tbody tr:last-child th {
+    border-bottom: none;
+  }
+  .ref-t tbody tr:hover {
+    background: transparent;
+  }
+  .step {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid var(--color-line);
+    border-radius: 20px;
+    background: var(--color-app);
+    padding: 5px 12px 5px 5px;
+    font-size: 12.5px;
+    color: var(--color-ink);
+  }
+  .step b {
+    display: inline-flex;
+    height: 20px;
+    width: 20px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--color-pri);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #fff;
   }
 
   /* ---------- 5×5 matrix ---------- */
@@ -559,6 +631,25 @@ body {
   }
   .hm .cell.zero .n {
     opacity: 0.35;
+  }
+  /* Editable cell: grade picker over a rank field. */
+  .hm .cell.mxe {
+    gap: 3px;
+    padding: 4px;
+  }
+  .hm .cell.mxe select,
+  .hm .cell.mxe input {
+    width: 100%;
+    max-width: 58px;
+    border: 1px solid rgb(24 32 47 / 0.15);
+    border-radius: 5px;
+    background: rgb(255 255 255 / 0.75);
+    padding: 1px 3px;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: inherit;
   }
 
   /* ---------- drawer ---------- */

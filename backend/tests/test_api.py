@@ -4,13 +4,14 @@ Cycles are created in year 2099 and every one of them is deleted afterwards, wit
 """
 
 import asyncio
+import copy
 import os
 from contextlib import asynccontextmanager
 
 import httpx
 import pytest
 
-from app import db
+from app import db, mn
 from app.main import app
 
 PASSWORD = os.environ.get("SEED_PASSWORD", "")
@@ -241,6 +242,69 @@ async def test_dashboard_and_reference():
 
         ref = (await m.get("/api/reference")).json()["reference"]
         assert ref["version"] and len(ref["riskTypes"]) == 14 and len(ref["matrixCells"]) == 25
+
+
+def edit_body(ref: dict) -> dict:
+    """GET /api/reference in the shape PUT /api/reference takes (a deep copy)."""
+    ref = copy.deepcopy(ref)
+    pick = lambda rows, keys: [{k: r[k] for k in keys} for r in rows]  # noqa: E731
+    return {
+        "baseVersion": ref["id"],
+        "methodology": ref["methodology"],
+        "terms": ref["terms"],
+        "riskTypes": pick(ref["riskTypes"], ("code", "label", "description")),
+        "scales": pick(ref["scales"], ("kind", "score", "label", "description", "frequency")),
+        "grades": pick(ref["grades"], ("code", "label", "description")),
+        "responseTypes": pick(ref["responseTypes"], ("code", "label", "description")),
+        "matrixCells": ref["matrixCells"],
+    }
+
+
+async def test_reference_edit_makes_a_new_version():
+    async with login(MANAGER) as m, login(AUDITOR) as a:
+        ref = (await a.get("/api/reference")).json()["reference"]
+        assert "typeUsage" in ref and ref["methodology"]["goal"] and ref["terms"]
+        assert "typeUsage" not in (await m.get("/api/reference")).json()["reference"]
+        company = (await m.get("/api/me")).json()["user"]["companyId"]
+        cc = await published_register(a, company)
+        published = (await m.get(f"/api/cycle-companies/{cc}")).json()["register"]["cycle"]["id"]
+        draft = (await a.post("/api/cycles", json=INFO)).json()["id"]
+
+        body = edit_body(ref)
+        assert (await m.put("/api/reference", json=body)).status_code == 403
+        bad = edit_body(ref)
+        bad["riskTypes"][0]["label"] = ""
+        bad["matrixCells"][0]["rank"] = bad["matrixCells"][1]["rank"]
+        res = await a.put("/api/reference", json=bad)
+        assert res.status_code == 400
+        assert res.json()["details"] == ["Эрсдэлийн төрлийн нэр хоосон байна", mn.reference.bad_ranks]
+
+        body["riskTypes"][0]["label"] += " (pytest)"
+        body["riskTypes"].insert(-1, {"code": None, "label": "pytest төрөл", "description": ""})
+        body["terms"].append({"term": "pytest", "definition": "Тест"})
+        try:
+            res = await a.put("/api/reference", json=body)
+            assert res.status_code == 200, res.text
+            new = res.json()["reference"]
+            assert new["id"] != ref["id"] and new["version"] != ref["version"]
+            assert new["riskTypes"][0]["label"].endswith("(pytest)")
+            assert new["riskTypes"][-2]["code"].startswith("custom_") and new["terms"][-1]["term"] == "pytest"
+            assert (await a.get("/api/reference")).json()["reference"]["id"] == new["id"]
+            cycle = lambda cid: a.get(f"/api/cycles/{cid}")  # noqa: E731
+            assert (await cycle(draft)).json()["cycle"]["refVersion"]["id"] == new["id"]
+            assert (await cycle(published)).json()["cycle"]["refVersion"]["id"] == ref["id"]
+            assert (await a.put("/api/reference", json=body)).status_code == 409  # stale base version
+        finally:
+            async with db.tx() as con:  # put the dev DB's current version back
+                cur = await con.fetchval("SELECT id FROM ref_versions WHERE is_current")
+                if cur != ref["id"]:
+                    await con.execute(
+                        "UPDATE risk_cycles SET ref_version_id = $1 WHERE ref_version_id = $2", ref["id"], cur
+                    )
+                    await con.execute("UPDATE ref_versions SET is_current = false WHERE id = $1", cur)
+                    await con.execute("UPDATE ref_versions SET is_current = true WHERE id = $1", ref["id"])
+                    await con.execute("DELETE FROM audit_logs WHERE entity_id = $1", cur)
+                    await con.execute("DELETE FROM ref_versions WHERE id = $1", cur)
 
 
 async def test_other_company_cannot_read():
