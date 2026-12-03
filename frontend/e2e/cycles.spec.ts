@@ -60,66 +60,70 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await expect(page).toHaveURL(/\/auditor$/);
   await page.getByRole("link", { name: "Хуваарь ба загвар" }).first().click();
   await expect(page).toHaveURL(/\/auditor\/cycles$/);
-  await page.getByRole("link", { name: "Шинэ цикл" }).click();
-
-  // Үндсэн мэдээлэл
-  await page.getByLabel("Он", { exact: true }).fill("2099");
-  await page.getByLabel("Нэр").fill(title);
-  await page.getByLabel("ТОП эрсдэлийн доод тоо").fill("4");
+  // «Шинэ хуваарь» creates a draft at once and opens it, as in the sketch
   const [createRes] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/cycles") && r.request().method() === "POST"),
-    page.getByRole("button", { name: "Үүсгэх" }).click(),
+    page.getByRole("button", { name: "Шинэ хуваарь" }).click(),
   ]);
   expect(createRes.status()).toBe(201);
   const id = (await createRes.json()).id as string;
   created.add(id); // recorded before anything else can fail
   await expect(page).toHaveURL(new RegExp(`/auditor/cycles/${id}$`));
   await expect(page.getByTestId("cycle-status")).toHaveText("Ноорог");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "оны эрсдэлийн бүртгэл, үнэлгээ",
+  );
+  // one page, no tabs: info, companies and columns side by side
+  await expect(page.getByRole("tab")).toHaveCount(0);
+
+  // Үндсэн мэдээлэл
+  const infoCard = page.getByTestId("card-info");
+  await infoCard.getByLabel("Он", { exact: true }).fill("2099");
+  await infoCard.getByLabel("Нэр").fill(title);
+  await infoCard.getByLabel("ТОП эрсдэлийн доод тоо").fill("4");
+  await infoCard.getByRole("button", { name: "Хадгалах" }).click();
+  await expect(infoCard.getByRole("status")).toHaveText("Хадгалагдсан");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
 
-  // Багана: hide an optional column, check a locked one, add a select column
-  await page.getByRole("tab", { name: "Багана" }).click();
-  await expect(page.getByLabel("Эрсдэл: Идэвхтэй", { exact: true })).toBeDisabled();
-  await page.getByLabel("Эрсдэлийн тайлбар: Идэвхтэй").uncheck();
-  await page.getByLabel("Хэрэгжүүлэх хугацаа: Идэвхтэй").check();
-  await page.getByRole("button", { name: "+ Нэмэлт багана нэмэх" }).click();
-  await page.getByLabel("Нэр (custom_1)").fill("Хэлтсийн ангилал");
-  await page.getByLabel("Төрөл (custom_1)").selectOption("select");
-  await page.locator('[data-column="custom_1"] textarea').fill("Үндсэн\nТуслах");
-  await page.getByLabel("Хэлтсийн ангилал: Заавал").check();
-  await page.getByLabel("Хэлтсийн ангилал: Дээш").click();
-  const columnsPanel = page.locator("#panel-columns");
-  await columnsPanel.getByRole("button", { name: "Хадгалах" }).click();
-  await expect(columnsPanel.getByRole("status")).toHaveText("Хадгалагдсан");
-  await expect(page.locator("[data-column]").nth(14)).toHaveAttribute("data-column", "custom_1");
+  // Загвар · баганууд: tags, hide an optional column, show a hidden one, add a text column
+  const columnsCard = page.getByTestId("card-columns");
+  await expect(columnsCard.locator('[data-column="risk"] .tag')).toHaveText("Заавал");
+  await expect(columnsCard.locator('[data-column="grade"] .tag')).toHaveText("Автомат");
+  await expect(columnsCard.locator('[data-column="dept"] .tag')).toHaveText("Сонголттой");
+  await expect(columnsCard.getByLabel("Эрсдэл: харуулах", { exact: true })).toBeDisabled();
+  await expect(columnsCard.getByText("Үр дүнгийн хяналт")).toBeVisible();
+  await columnsCard.getByLabel("Эрсдэлийн тайлбар: харуулах").uncheck();
+  await columnsCard.getByLabel("Бизнес төлөвлөгөө, OGSM-д тусгасан эсэх: харуулах").check();
+  await columnsCard.getByLabel("Шинэ баганын нэр").fill("Хохирлын дүн (₮)");
+  await columnsCard.getByRole("button", { name: "Нэмэх" }).click();
+  await expect(columnsCard.locator('[data-column="custom_1"]')).toContainText("Хохирлын дүн (₮)");
+  await columnsCard.getByRole("button", { name: "Хадгалах" }).click();
+  await expect(columnsCard.getByRole("status")).toHaveText("Хадгалагдсан");
+  const saved = (await (await page.request.get(`/api/cycles/${id}`)).json()).cycle;
+  const col = (key: string) => saved.columns.find((c: { key: string }) => c.key === key);
+  expect(col("description").isEnabled).toBe(false);
+  expect(col("ogsm").isEnabled).toBe(true);
+  expect(col("custom_1")).toMatchObject({ label: "Хохирлын дүн (₮)", dataType: "text" });
 
-  // Компаниуд: two companies (no per-company auditor: every auditor sees every cycle)
-  await page.getByRole("tab", { name: "Компаниуд" }).click();
-  await page.getByRole("button", { name: "Бүгдийг болих" }).click();
-  await page.getByLabel("Макс импекс ХХК: Оролцох").check();
-  await page.getByLabel("Сүү ХК: Оролцох").check();
-  await expect(page.getByLabel("Сүү ХК: Аудитор")).toHaveCount(0);
-  const companiesPanel = page.locator("#panel-companies");
-  await companiesPanel.getByRole("button", { name: "Хадгалах" }).click();
-  await expect(companiesPanel.getByRole("status")).toHaveText("Хадгалагдсан");
-  await expect(page.getByTestId("selected-count")).toContainText("2 / 17");
+  // Хамрах компани: two companies (no per-company auditor: every auditor sees every cycle)
+  const companiesCard = page.getByTestId("card-companies");
+  await companiesCard.getByRole("button", { name: "Цэвэрлэх" }).click();
+  await companiesCard.getByLabel("Макс импекс ХХК: Оролцох").check();
+  await companiesCard.getByLabel("Сүү ХК: Оролцох").check();
+  await companiesCard.getByRole("button", { name: "Хадгалах" }).click();
+  await expect(companiesCard.getByRole("status")).toHaveText("Хадгалагдсан");
+  await expect(page.getByTestId("selected-count")).toHaveText("Хамрах компани · 2");
 
   // Нийтлэх, with confirmation
   await page.getByRole("button", { name: "Нийтлэх" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Нийтлэх" }).click();
   await expect(page.getByTestId("cycle-status")).toHaveText("Нээлттэй");
-  await expect(companiesPanel.locator("[data-status=open]")).toHaveCount(2);
-  await expect(companiesPanel.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
-  await page.getByRole("tab", { name: "Багана" }).click();
-  await expect(columnsPanel.getByText("Цикл нийтлэгдсэн тул")).toBeVisible();
-  await expect(columnsPanel.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
+  await expect(companiesCard.locator("[data-status=open]")).toHaveCount(2);
+  await expect(companiesCard.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
+  await expect(columnsCard.getByText("Цикл нийтлэгдсэн тул")).toBeVisible();
+  await expect(columnsCard.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
 
-  // Back: the create form is blank again (no accidental second create)...
-  await page.goBack();
-  await expect(page).toHaveURL(/\/auditor\/cycles\/new$/);
-  await expect(page.locator('input[name="title"]:visible')).not.toHaveValue(title);
-  await expect(page.getByRole("button", { name: "Үүсгэх" })).toBeEnabled();
-  // ...and Back again restores the list, refreshed: the cycle shows as open with two new companies
+  // Back restores the list, refreshed: the cycle shows as open with two new companies
   await page.goBack();
   await expect(page).toHaveURL(/\/auditor\/cycles$/);
   const row = page.getByTestId("cycle-list").locator("[data-cycle]").filter({ hasText: title });

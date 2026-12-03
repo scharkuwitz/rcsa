@@ -42,6 +42,8 @@ export function ConfirmDialog({
   confirmLabel,
   danger,
   pending,
+  confirmDisabled,
+  children,
   onConfirm,
   onCancel,
 }: {
@@ -50,6 +52,9 @@ export function ConfirmDialog({
   confirmLabel: string;
   danger?: boolean;
   pending?: boolean;
+  confirmDisabled?: boolean;
+  /** Shown above the text (e.g. a checklist). */
+  children?: React.ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -74,6 +79,7 @@ export function ConfirmDialog({
       }}
       className="m-auto w-[460px] max-w-[calc(100%-2rem)] rounded-[14px] p-5 shadow-2xl backdrop:bg-[rgb(20_26_60/0.42)]"
     >
+      {children}
       <p className="mb-4 text-[13px] leading-relaxed text-ink-2">{text}</p>
       <div className="flex justify-end gap-2">
         <button type="button" className={secondaryButton} onClick={onCancel} disabled={pending}>
@@ -83,7 +89,7 @@ export function ConfirmDialog({
           type="button"
           className={danger ? dangerButton : primaryButton}
           onClick={onConfirm}
-          disabled={pending}
+          disabled={pending || confirmDisabled}
         >
           {confirmLabel}
         </button>

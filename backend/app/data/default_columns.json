@@ -4,7 +4,7 @@
   "label": "Газар, хэлтэс",
   "section": "definition",
   "dataType": "text",
-  "isRequired": true,
+  "isRequired": false,
   "isEnabled": true,
   "isSystem": true,
   "isLocked": false,
@@ -21,7 +21,7 @@
   "isSystem": true,
   "isLocked": true,
   "order": 2,
-  "help": "Тухайн эрсдэлийн тохиолдох магадлалыг \"ЛАВЛАГАА\" sheet-н НЭГ. ЭРСДЭЛИЙН ТӨРӨЛ гэсэн хэсгээс харж тохирох төрлийг тавина."
+  "help": "Лавлагааны эрсдэлийн төрлөөс сонгоно"
  },
  {
   "key": "risk",
@@ -33,7 +33,7 @@
   "isSystem": true,
   "isLocked": true,
   "order": 3,
-  "help": "Үүсч болзошгүй эрсдэлээ тодорхойлж бичнэ. Эрсдэл гэдэг нь байгууллагын зорилгод нөлөөлөх ирээдүйн тодорхой бус, сөрөг үйл явдал болон нөхцөл байдлыг хэлнэ."
+  "help": "Байгууллагын зорилгод нөлөөлөх ирээдүйн тодорхой бус, сөрөг үйл явдал"
  },
  {
   "key": "cause",
@@ -45,7 +45,7 @@
   "isSystem": true,
   "isLocked": false,
   "order": 4,
-  "help": "Тухайн эрсдэлийг үүсгэж байгаа суурь шалтгааныг бичнэ. Хэдэн ч шалтгаан байж болно."
+  "help": "Суурь шалтгаан. Хэдэн ч байж болно"
  },
  {
   "key": "description",
@@ -57,7 +57,45 @@
   "isSystem": true,
   "isLocked": false,
   "order": 5,
-  "help": "Тодорхойлсон эрсдэлээ дэлгэрүүлж тайлбарлаж бичнэ."
+  "help": "Тодорхойлсон эрсдэлээ дэлгэрүүлж тайлбарлана"
+ },
+ {
+  "key": "scope",
+  "label": "Эрсдэлийн хамрах түвшин",
+  "section": "definition",
+  "dataType": "select",
+  "isRequired": false,
+  "isEnabled": true,
+  "isSystem": true,
+  "isLocked": false,
+  "order": 6,
+  "help": "Стратеги / Тактик / Үйл ажиллагаа (2.2.3)",
+  "options": [
+   {
+    "code": "strategic",
+    "label": "Стратеги буюу бизнесийн түвшин"
+   },
+   {
+    "code": "tactical",
+    "label": "Тактик буюу газар, хэлтэс, алба, төслийн түвшин"
+   },
+   {
+    "code": "operational",
+    "label": "Үйл ажиллагаа буюу процесс, бүтээгдэхүүний түвшин"
+   }
+  ]
+ },
+ {
+  "key": "consequence",
+  "label": "Нөлөөлөл (үр дагавар)",
+  "section": "definition",
+  "dataType": "longtext",
+  "isRequired": false,
+  "isEnabled": true,
+  "isSystem": true,
+  "isLocked": false,
+  "order": 7,
+  "help": "Эрсдэл тохиолдвол ямар үр дагавар гарах"
  },
  {
   "key": "current_control",
@@ -68,8 +106,8 @@
   "isEnabled": true,
   "isSystem": true,
   "isLocked": false,
-  "order": 6,
-  "help": "Тухайн эрсдэлийг шийдвэрлэх чиглэлд ОДОО хийгдэж байгаа ажил, хэрэгжүүлж байгаа арга хэмжээ байгаа бол түүнийгээ энэ хэсэгт дэлгэрэнгүй бичнэ. Одоо ямар нэгэн арга хэмжээ аваагүй бол хоосон орхиж болно."
+  "order": 8,
+  "help": "ОДОО хэрэгжүүлж буй ажил, арга хэмжээ"
  },
  {
   "key": "likelihood",
@@ -80,8 +118,8 @@
   "isEnabled": true,
   "isSystem": true,
   "isLocked": true,
-  "order": 7,
-  "help": "Тухайн эрсдэлийн тохиолдох магадлалыг \"ЛАВЛАГАА\" sheet-н ХОЁР. МАГАДЛАЛ, НӨЛӨӨЛЛИЙН ТАЙЛБАР хэсгээс харж үнэлнэ."
+  "order": 9,
+  "help": "1–5 оноо"
  },
  {
   "key": "impact",
@@ -92,8 +130,8 @@
   "isEnabled": true,
   "isSystem": true,
   "isLocked": true,
-  "order": 8,
-  "help": "Тухайн эрсдэл тохиолдсон үед байгууллагад үзүүлэх нөлөөллийн хүчийг \"ЛАВЛАГАА\" sheet-н ХОЁР. МАГАДЛАЛ, НӨЛӨӨЛЛИЙН ТАЙЛБАР хэсгээс харж үнэлнэ."
+  "order": 10,
+  "help": "1–5 оноо"
  },
  {
   "key": "level",
@@ -103,9 +141,9 @@
   "isRequired": false,
   "isEnabled": true,
   "isSystem": true,
-  "isLocked": false,
-  "order": 9,
-  "help": "Магадлал, Нөлөөллийн үржвэр байна. Үржвэрийн томъёо оруулсан тул гараас бичих шаардлагаүй"
+  "isLocked": true,
+  "order": 11,
+  "help": "Магадлал × Нөлөөлөл"
  },
  {
   "key": "grade",
@@ -115,68 +153,166 @@
   "isRequired": false,
   "isEnabled": true,
   "isSystem": true,
+  "isLocked": true,
+  "order": 12,
+  "help": "Risk matrix-аас L / M / H / C"
+ },
+ {
+  "key": "need_action",
+  "label": "Шинээр арга хэмжээ авах шаардлагатай эсэх",
+  "section": "response",
+  "dataType": "select",
+  "isRequired": false,
+  "isEnabled": true,
+  "isSystem": true,
   "isLocked": false,
-  "order": 10,
-  "help": "Эрсдэлийн түвшингээс хамаарсан тохирох зэрэглэлийг \"ЛАВЛАГАА\" sheet-н ГУРАВ. ЭРСДЭЛИЙН МАТРИЦ (RISK MATRIX) хэсгээс харж, L (4), M (12), H (22) гэх мэтээр матрицад байгаа үсэг, тоогоор тавина."
+  "order": 13,
+  "help": "M7–C25 зэрэглэлд заавал «Тийм» (2.4.1)",
+  "options": [
+   {
+    "code": "yes",
+    "label": "Тийм"
+   },
+   {
+    "code": "no",
+    "label": "Үгүй"
+   }
+  ]
  },
  {
   "key": "response_type_id",
-  "label": "Шийдвэрлэх арга хэмжээний төрөл",
+  "label": "Авах арга хэмжээний төрөл",
   "section": "response",
   "dataType": "ref",
   "isRequired": true,
   "isEnabled": true,
   "isSystem": true,
   "isLocked": false,
-  "order": 11,
-  "help": "Эрсдэлийг шийдвэрлэх 4 төрлийн арга хэмжээ байх бөгөөд эрсдэлийн зэрэглэлээс хамаарч тохирох арга хэмжээг сонгоно. \"ЛАВЛАШАА\" sheet-н ДӨРӨВ. ЭРСДЭЛИЙГ ШИЙДВЭРЛЭХ АРГА ХЭМЖЭЭНИЙ ТӨРӨЛ хэсгээс харж сонгоно."
+  "order": 14,
+  "help": "Лавлагааны арга хэмжээний төрлөөс сонгоно"
  },
  {
   "key": "action",
-  "label": "Шийдвэрлэх арга хэмжээ",
+  "label": "Эрсдэлийг бууруулах арга хэмжээ ба шинээр ашиглах боломжууд",
   "section": "response",
   "dataType": "longtext",
-  "isRequired": true,
+  "isRequired": false,
   "isEnabled": true,
   "isSystem": true,
   "isLocked": false,
-  "order": 12,
-  "help": "Шийдвэрлэх арга хэмжээний төрөлтэйгээ уялдуулан, ЦААШИД авч хэрэгжүүлэх арга хэмжээг дэлгэрэнгүй бичнэ. Хэдэн ч арга хэмжээ байж болно."
+  "order": 15,
+  "help": "ЦААШИД авах арга хэмжээ"
  },
  {
   "key": "owner",
   "label": "Хариуцагч",
   "section": "response",
   "dataType": "text",
-  "isRequired": true,
+  "isRequired": false,
   "isEnabled": true,
   "isSystem": true,
   "isLocked": false,
-  "order": 13,
-  "help": "Тухайн эрсдэлийг хариуцаж ажиллах албан тушаалын нэрийг бичнэ. Эрсдэлийг хариуцна гэдэг нь тухайн эрсдэлийг шийдвэрлэх чиглэлд холбогдох ажилтнуудад үүрэг чиглэл өгөх, хэрэгжилтийг хянах, өөрөө гардан гүйцэтгэх зэргээр манлайлан ажиллах, эцсийн хариуцлага хүлээх тухай ойлголт юм."
+  "order": 16,
+  "help": "Хариуцах албан тушаалын нэр"
+ },
+ {
+  "key": "start_date",
+  "label": "Эхлэх хугацаа",
+  "section": "response",
+  "dataType": "date",
+  "isRequired": false,
+  "isEnabled": true,
+  "isSystem": true,
+  "isLocked": false,
+  "order": 17,
+  "help": "Арга хэмжээ эхлэх огноо"
  },
  {
   "key": "due_date",
-  "label": "Хэрэгжүүлэх хугацаа",
+  "label": "Дуусгах хугацаа",
   "section": "response",
   "dataType": "date",
+  "isRequired": false,
+  "isEnabled": true,
+  "isSystem": true,
+  "isLocked": false,
+  "order": 18,
+  "help": "Арга хэмжээ дуусах огноо"
+ },
+ {
+  "key": "ogsm",
+  "label": "Бизнес төлөвлөгөө, OGSM-д тусгасан эсэх",
+  "section": "response",
+  "dataType": "select",
   "isRequired": false,
   "isEnabled": false,
   "isSystem": true,
   "isLocked": false,
-  "order": 14,
-  "help": null
+  "order": 19,
+  "help": "C, H эрсдэлийн арга хэмжээг тусгана (2.6.3)",
+  "options": [
+   {
+    "code": "yes",
+    "label": "Тийм"
+   },
+   {
+    "code": "no",
+    "label": "Үгүй"
+   }
+  ]
  },
  {
   "key": "is_top",
-  "label": "ТОП эрсдэл",
+  "label": "ТОП эрсдэл эсэх",
   "section": "response",
   "dataType": "boolean",
   "isRequired": false,
   "isEnabled": true,
   "isSystem": true,
-  "isLocked": true,
-  "order": 15,
-  "help": null
+  "isLocked": false,
+  "order": 20,
+  "help": "Компанийн ТОП эрсдэлийг тэмдэглэнэ"
+ },
+ {
+  "key": "monitor_date",
+  "label": "Үр дүнг хянах хугацаа",
+  "section": "monitoring",
+  "dataType": "date",
+  "isRequired": false,
+  "isEnabled": true,
+  "isSystem": true,
+  "isLocked": false,
+  "order": 21,
+  "help": "Хэрэгжилтийн үр дүнг хянах огноо"
+ },
+ {
+  "key": "target_grade",
+  "label": "Эрсдэлийн зэрэглэлийг бууруулах зорилт",
+  "section": "monitoring",
+  "dataType": "select",
+  "isRequired": false,
+  "isEnabled": true,
+  "isSystem": true,
+  "isLocked": false,
+  "order": 22,
+  "help": "Арга хэмжээний дараах зорилтот зэрэглэл",
+  "options": [
+   {
+    "code": "L",
+    "label": "L"
+   },
+   {
+    "code": "M",
+    "label": "M"
+   },
+   {
+    "code": "H",
+    "label": "H"
+   },
+   {
+    "code": "C",
+    "label": "C"
+   }
+  ]
  }
 ]

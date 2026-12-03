@@ -96,15 +96,13 @@ export function CompaniesEditor({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {cycle.status === "open" && <Notice>{mn.cycles.openEditable}</Notice>}
-      {cycle.status === "closed" && <Notice>{mn.cycles.closedReadOnly}</Notice>}
-      <div className="flex items-center gap-3 text-sm">
-        <span data-testid="selected-count">
-          {t.selected}: {selectedCount} / {rows.length}
-        </span>
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="sec-t" data-testid="selected-count">
+          {t.title(selectedCount)}
+        </h2>
         {setEditable && (
-          <>
+          <div className="flex gap-1.5">
             <button
               type="button"
               className={secondaryButton}
@@ -121,52 +119,44 @@ export function CompaniesEditor({
             >
               {t.selectNone}
             </button>
-          </>
+          </div>
         )}
       </div>
-      <div className="card overflow-x-auto">
-        <table className="tbl" data-testid="companies-table">
-          <thead>
-            <tr>
-              <th>{t.include}</th>
-              <th>{t.company}</th>
-              <th>{mn.cycles.status}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const status = statusByCompany.get(r.id);
-              return (
-                <tr key={r.id}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label={`${r.name}: ${t.include}`}
-                      checked={selOf(r.id)}
-                      disabled={!setEditable || pending}
-                      onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })}
-                    />
-                  </td>
-                  <td>{r.name}</td>
-                  <td>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {status && <StatusChip lookup={companyStatus[status]} code={status} />}
-                      {cycle.status !== "draft" && registerByCompany.has(r.id) && (
-                        <Link
-                          href={`/auditor/cycles/${cycle.id}/companies/${registerByCompany.get(r.id)}`}
-                          className="text-xs font-medium text-pri hover:underline"
-                          aria-label={`${r.name}: ${mn.register.viewRegister}`}
-                        >
-                          {mn.register.viewRegister}
-                        </Link>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      {cycle.status === "open" && <Notice>{mn.cycles.openEditable}</Notice>}
+      {cycle.status === "closed" && <Notice>{mn.cycles.closedReadOnly}</Notice>}
+      <div className="colgrp" data-testid="companies-list">
+        {rows.map((r) => {
+          const status = statusByCompany.get(r.id);
+          const register = registerByCompany.get(r.id);
+          return (
+            <label key={r.id} className="colrow">
+              <input
+                type="checkbox"
+                aria-label={`${r.name}: ${t.include}`}
+                checked={selOf(r.id)}
+                disabled={!setEditable || pending}
+                onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })}
+              />
+              <div className="cl">{r.name}</div>
+              {cycle.status !== "draft" && status ? (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <StatusChip lookup={companyStatus[status]} code={status} />
+                  {register && (
+                    <Link
+                      href={`/auditor/cycles/${cycle.id}/companies/${register}`}
+                      className="text-xs font-medium text-pri hover:underline"
+                      aria-label={`${r.name}: ${mn.register.viewRegister}`}
+                    >
+                      {mn.register.viewRegister}
+                    </Link>
+                  )}
+                </div>
+              ) : (
+                <span />
+              )}
+            </label>
+          );
+        })}
       </div>
       <ErrorBox error={error} />
       {setEditable && (

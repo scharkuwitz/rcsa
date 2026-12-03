@@ -1,7 +1,7 @@
 """Company registers: list, read, items (create / autosave / delete) and submit."""
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 import asyncpg
 from fastapi import APIRouter, Depends, Response
@@ -17,6 +17,7 @@ Short = Annotated[str, Field(max_length=200), AfterValidator(_one_line)]
 Long = Annotated[str, Field(max_length=4000), AfterValidator(_multi_line)]
 Score = Annotated[int, Field(ge=1, le=5, strict=True)] | None
 CustomValue = Long | bool | int | float | None
+YesNo = Literal["yes", "no"] | None
 
 
 class ItemPatch(Strict):
@@ -34,6 +35,13 @@ class ItemPatch(Strict):
     owner: Short | None = None
     dueDate: DateStr | None = None  # noqa: N815
     isTop: bool | None = None  # noqa: N815
+    scope: Literal["strategic", "tactical", "operational"] | None = None
+    consequence: Long | None = None
+    needAction: YesNo = None  # noqa: N815
+    startDate: DateStr | None = None  # noqa: N815
+    ogsm: YesNo = None
+    monitorDate: DateStr | None = None  # noqa: N815
+    targetGrade: Literal["L", "M", "H", "C"] | None = None  # noqa: N815
     customValues: (
         Annotated[dict[Annotated[str, Field(max_length=60)], CustomValue], Field(max_length=60)] | None
     ) = (  # noqa: N815
@@ -60,8 +68,28 @@ COLUMNS = {
     "owner": "owner",
     "dueDate": "due_date",
     "isTop": "is_top",
+    "scope": "scope",
+    "consequence": "consequence",
+    "needAction": "need_action",
+    "startDate": "start_date",
+    "ogsm": "ogsm",
+    "monitorDate": "monitor_date",
+    "targetGrade": "target_grade",
 }
-NULLABLE = {"typeId", "likelihood", "impact", "responseTypeId", "dueDate"}
+NULLABLE = {
+    "typeId",
+    "likelihood",
+    "impact",
+    "responseTypeId",
+    "dueDate",
+    "scope",
+    "needAction",
+    "startDate",
+    "ogsm",
+    "monitorDate",
+    "targetGrade",
+}
+DATES = ("due_date", "start_date", "monitor_date")
 
 
 def to_item(r) -> dict:
@@ -85,6 +113,13 @@ def to_item(r) -> dict:
         "owner": r["owner"],
         "dueDate": db.day(r["due_date"]),
         "isTop": r["is_top"],
+        "scope": r["scope"],
+        "consequence": r["consequence"],
+        "needAction": r["need_action"],
+        "startDate": db.day(r["start_date"]),
+        "ogsm": r["ogsm"],
+        "monitorDate": db.day(r["monitor_date"]),
+        "targetGrade": r["target_grade"],
         "customValues": custom if isinstance(custom, dict) else {},
         "updatedAt": db.iso(r["updated_at"]),
     }
@@ -326,8 +361,9 @@ async def update_item(item_id: str, body: ItemPatch, user: User = Depends(manage
                 if not ok:
                     raise HttpError(400, f"Unknown {field}", None, [mn.register.bad_ref])
         sets: dict = {COLUMNS[k]: v for k, v in patch.items() if k in COLUMNS}
-        if "due_date" in sets and sets["due_date"] is not None:
-            sets["due_date"] = date.fromisoformat(sets["due_date"])
+        for k in DATES:
+            if sets.get(k) is not None:
+                sets[k] = date.fromisoformat(sets[k])
         if patch.get("customValues") is not None:
             cols = [c for c in await load_columns(con, reg["cycleId"]) if c["section"] == "custom"]
             errors = rules.custom_value_errors(cols, patch["customValues"])
@@ -392,7 +428,15 @@ async def submit(cc_id: str, user: User = Depends(manager_write)):
         items = [
             to_item(r) for r in await con.fetch("SELECT * FROM risk_items WHERE cycle_company_id = $1", cc_id)
         ]
-        errors = rules.submit_errors(items, columns, reg["topMin"])
+        accept_ids = {
+            r["id"]
+            for r in await con.fetch(
+                "SELECT id FROM ref_response_types WHERE ref_version_id = $1 AND code = $2",
+                reg["refVersionId"],
+                rules.ACCEPT_CODE,
+            )
+        }
+        errors = rules.submit_errors(items, columns, reg["topMin"], accept_ids)
         if errors:
             raise HttpError(400, "Register is not ready to submit", mn.register.submit_failed, errors)
         rules.assert_transition(reg["status"], "sent")

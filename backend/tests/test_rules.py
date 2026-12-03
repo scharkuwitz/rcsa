@@ -90,7 +90,7 @@ def test_cycle_status_guards():
 
 
 def system_columns():
-    return [{**c, "options": None} for c in rules.DEFAULT_COLUMNS]
+    return [{**c, "options": c.get("options")} for c in rules.DEFAULT_COLUMNS]
 
 
 def as_input(c):
@@ -111,6 +111,17 @@ def test_default_columns_are_valid_and_locks_hold():
 
     missing = [as_input(c) for c in system if c["key"] != "owner"]
     assert rules.validate_columns(rules.merge_columns(missing, system), system)
+
+    # "Required" follows the template tag, not the client; a hidden column is never required.
+    inputs = [as_input(c) for c in system]
+    for c in inputs:
+        c["isRequired"] = c["key"] == "dept"
+        if c["key"] == "cause":
+            c["isEnabled"] = False
+    merged = {c["key"]: c for c in rules.merge_columns(inputs, system)}
+    assert rules.validate_columns(list(merged.values()), system) == []
+    assert not merged["dept"]["isRequired"] and not merged["cause"]["isRequired"]
+    assert merged["response_type_id"]["isRequired"]
 
 
 def test_custom_columns():
@@ -167,8 +178,41 @@ def test_submit_errors_list_everything():
         "customValues": {},
     }
     errors = rules.submit_errors([blank], columns, top_min=1)
-    assert len(errors) == 10  # 9 required columns + the TOP minimum
+    assert len(errors) == 7  # type, risk, cause, likelihood, impact, response type + the TOP minimum
     assert rules.submit_errors([], columns, top_min=0) == ["Дор хаяж нэг эрсдэл бүртгэнэ үү"]
+    # Without the TOP column there is no TOP minimum.
+    no_top = [c for c in columns if c["key"] != "is_top"]
+    assert len(rules.submit_errors([blank], no_top, top_min=1)) == 6
+
+
+def test_grades_above_l_need_a_plan():
+    columns = [c for c in system_columns() if c["isEnabled"]]
+    item = {
+        "seq": 2,
+        "typeId": "t",
+        "risk": "R",
+        "cause": "C",
+        "likelihood": 3,
+        "impact": 4,
+        "grade": "H",
+        "responseTypeId": "acc",
+        "needAction": "no",
+        "action": "",
+        "owner": "",
+        "dueDate": None,
+        "isTop": True,
+        "customValues": {},
+    }
+    assert [c["key"] for c in rules.missing_columns(item, columns)] == ["action", "owner", "due_date"]
+    assert rules.submit_errors([item], columns, 0, {"acc"}) == [
+        '№2: "Эрсдэлийг бууруулах арга хэмжээ ба шинээр ашиглах боломжууд" бөглөөгүй байна',
+        '№2: "Хариуцагч" бөглөөгүй байна',
+        '№2: "Дуусгах хугацаа" бөглөөгүй байна',
+        "№2: M7–C25 эрсдэлд арга хэмжээ заавал",
+        "№2: M7–C25 эрсдэлийг хүлээн зөвшөөрөх боломжгүй",
+    ]
+    low = {**item, "grade": "L", "needAction": "no"}
+    assert rules.submit_errors([low], columns, 0, {"acc"}) == []
 
 
 def test_publish_errors():

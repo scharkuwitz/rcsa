@@ -25,7 +25,14 @@ export type Lookups = Record<"cycle_status" | "cycle_company_status" | "column_s
 // ---------- cycles ----------
 
 export type CycleStatus = "draft" | "open" | "closed";
-export type ColumnSection = "definition" | "assessment" | "response" | "custom";
+export type ColumnSection = "definition" | "assessment" | "response" | "monitoring" | "custom";
+export const COLUMN_SECTIONS: readonly ColumnSection[] = [
+  "definition",
+  "assessment",
+  "response",
+  "monitoring",
+  "custom",
+];
 export type ColumnDataType =
   "text" | "longtext" | "number" | "date" | "select" | "boolean" | "ref" | "score" | "computed";
 
@@ -135,6 +142,13 @@ export interface ItemValues {
   owner: string;
   dueDate: string | null;
   isTop: boolean;
+  scope: string | null;
+  consequence: string;
+  needAction: "yes" | "no" | null;
+  startDate: string | null;
+  ogsm: "yes" | "no" | null;
+  monitorDate: string | null;
+  targetGrade: string | null;
   customValues: Record<string, unknown>;
 }
 

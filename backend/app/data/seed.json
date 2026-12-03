@@ -468,7 +468,7 @@
   {
    "kind": "column_section",
    "code": "definition",
-   "label": "Эрсдэлийн тодорхойлолт",
+   "label": "Эрсдэлийг тодорхойлох",
    "description": "",
    "icon": "file-text",
    "color": "gray",
@@ -486,7 +486,7 @@
   {
    "kind": "column_section",
    "code": "response",
-   "label": "Эрсдэлийг шийдвэрлэх арга хэмжээ",
+   "label": "Эрсдэл, боломжид чиглүүлэн авах арга хэмжээ",
    "description": "",
    "icon": "shield-check",
    "color": "gray",
@@ -494,12 +494,21 @@
   },
   {
    "kind": "column_section",
+   "code": "monitoring",
+   "label": "Үр дүнгийн хяналт",
+   "description": "",
+   "icon": "calendar-check",
+   "color": "gray",
+   "order": 4
+  },
+  {
+   "kind": "column_section",
    "code": "custom",
-   "label": "Нэмэлт талбарууд",
+   "label": "Нэмэлт багана",
    "description": "",
    "icon": "plus-square",
    "color": "gray",
-   "order": 4
+   "order": 5
   }
  ],
  "roles": [

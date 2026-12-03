@@ -1,8 +1,8 @@
-import { Plus } from "lucide-react";
-import Link from "next/link";
 import { CardGrid, CycleCard, Progress } from "@/components/cycle-card";
+import { NewCycleButton } from "@/components/cycles/new-cycle-button";
 import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { StatusChip } from "@/components/status-chip";
+import { ulaanbaatarDate } from "@/lib/format";
 import { mn } from "@/lib/i18n/mn";
 import { apiGet, getLookups, requirePageUser } from "@/lib/api";
 import type { CycleListItem } from "@/lib/types";
@@ -22,6 +22,10 @@ export default async function CyclesPage() {
   const companyOrder = Object.keys(companyStatus);
   const sorted = [...cycles].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.year - a.year);
   const t = mn.cycles;
+  // As in the sketch, a new cycle is for the year after the latest one (this year when none exist).
+  const nextYear = cycles.length
+    ? Math.min(2100, Math.max(...cycles.map((c) => c.year)) + 1)
+    : Number(ulaanbaatarDate().slice(0, 4));
 
   return (
     <>
@@ -31,10 +35,7 @@ export default async function CyclesPage() {
           <h1>{t.title}</h1>
           <p>{t.sub}</p>
         </div>
-        <Link href="/auditor/cycles/new" className="btn btn-pri">
-          <Plus aria-hidden className="h-4 w-4" />
-          {t.create}
-        </Link>
+        <NewCycleButton year={nextYear} />
       </div>
       {cycles.length === 0 ? (
         <div className="card empty">{t.empty}</div>

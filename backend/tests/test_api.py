@@ -125,7 +125,7 @@ async def test_cycle_setup_and_freeze():
         assert res.status_code == 400
         cycle_id = (await a.post("/api/cycles", json=INFO)).json()["id"]
         cycle = (await a.get(f"/api/cycles/{cycle_id}")).json()["cycle"]
-        assert cycle["status"] == "draft" and len(cycle["companies"]) == 17 and len(cycle["columns"]) == 15
+        assert cycle["status"] == "draft" and len(cycle["companies"]) == 17 and len(cycle["columns"]) == 22
 
         stale = await a.patch(f"/api/cycles/{cycle_id}", json={"revision": "old", "title": "x"})
         assert stale.status_code == 409
@@ -176,7 +176,7 @@ async def test_register_flow():
         item = created.json()["item"]
 
         not_ready = await m.post(f"/api/cycle-companies/{cc}/submit")
-        assert not_ready.status_code == 400 and len(not_ready.json()["details"]) == 10
+        assert not_ready.status_code == 400 and len(not_ready.json()["details"]) == 7
 
         ref = reg["ref"]
         fields = {
@@ -186,15 +186,41 @@ async def test_register_flow():
             "cause": "C",
             "likelihood": 3,
             "impact": 4,
-            "responseTypeId": ref["responseTypes"][0]["id"],
+            "responseTypeId": next(r["id"] for r in ref["responseTypes"] if r["code"] == "accept"),
             "action": "A",
             "owner": "O",
             "isTop": True,
+            "needAction": "no",
+            "scope": "tactical",
+            "monitorDate": "2099-12-01",
         }
         res = await m.patch(f"/api/items/{item['id']}", json={**fields, "updatedAt": item["updatedAt"]})
         assert res.status_code == 200, res.text
         saved = res.json()["item"]
         assert (saved["level"], saved["rank"], saved["grade"]) == (12, 18, "H")
+        assert (saved["scope"], saved["monitorDate"]) == ("tactical", "2099-12-01")
+
+        # An H risk needs a plan: a due date, "Тийм", and no acceptance (methodology 2.4.1).
+        plan = (await m.post(f"/api/cycle-companies/{cc}/submit")).json()["details"]
+        assert plan == [
+            '№1: "Дуусгах хугацаа" бөглөөгүй байна',
+            "№1: M7–C25 эрсдэлд арга хэмжээ заавал",
+            "№1: M7–C25 эрсдэлийг хүлээн зөвшөөрөх боломжгүй",
+        ]
+        assert (
+            await m.patch(f"/api/items/{item['id']}", json={"scope": "x", "updatedAt": saved["updatedAt"]})
+        ).status_code == 400
+        res = await m.patch(
+            f"/api/items/{item['id']}",
+            json={
+                "needAction": "yes",
+                "responseTypeId": ref["responseTypes"][0]["id"],
+                "dueDate": "2099-12-31",
+                "updatedAt": saved["updatedAt"],
+            },
+        )
+        assert res.status_code == 200, res.text
+        item, saved = saved, res.json()["item"]
 
         stale = await m.patch(f"/api/items/{item['id']}", json={"owner": "X", "updatedAt": item["updatedAt"]})
         assert stale.status_code == 409

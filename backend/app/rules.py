@@ -19,16 +19,19 @@ DEFAULT_COLUMNS: list[dict] = json.loads(
 )
 CUSTOM_DATA_TYPES = ("text", "longtext", "number", "date", "select", "boolean")
 CUSTOM_KEY_RE = re.compile(r"^custom_[a-z0-9_]{1,50}$")
+TEMPLATE_REQUIRED = {c["key"]: c["isRequired"] for c in DEFAULT_COLUMNS}
 
 
 def merge_columns(inputs: list[dict], system_columns: list[dict]) -> list[dict]:
-    """System columns keep their template fields; the client only toggles and orders them."""
+    """System columns keep their template fields; the client only shows or hides them (and orders the
+    list). A shown system column is required when the template says so (the Заавал/Сонголттой tags)."""
     system = {c["key"]: c for c in system_columns if c["isSystem"]}
     out = []
     for c in inputs:
         sys = system.get(c["key"])
         if sys:
-            out.append({**sys, "isEnabled": c["isEnabled"], "isRequired": c["isRequired"]})
+            required = TEMPLATE_REQUIRED.get(sys["key"], sys["isRequired"]) and c["isEnabled"]
+            out.append({**sys, "isEnabled": c["isEnabled"], "isRequired": required})
             continue
         options = None
         if c["dataType"] == "select":
@@ -81,7 +84,7 @@ def validate_columns(columns: list[dict], system_columns: list[dict]) -> list[st
             continue
         if c["dataType"] != sys["dataType"] or c["section"] != sys["section"] or not c["isSystem"]:
             errors.append(v.system_changed(sys["label"]))
-        if sys["isLocked"] and (not c["isEnabled"] or c["isRequired"] != sys["isRequired"]):
+        if sys["isLocked"] and not c["isEnabled"]:
             errors.append(v.locked_changed(sys["label"]))
     for c in columns:
         if not c["label"]:
@@ -207,7 +210,17 @@ SYSTEM_FIELDS = {
     "owner": "owner",
     "due_date": "dueDate",
     "is_top": "isTop",
+    "scope": "scope",
+    "consequence": "consequence",
+    "need_action": "needAction",
+    "start_date": "startDate",
+    "ogsm": "ogsm",
+    "monitor_date": "monitorDate",
+    "target_grade": "targetGrade",
 }
+# Grades above L need a plan (methodology 2.4.1): these columns, when shown, become required.
+PLAN_COLUMNS = ("need_action", "action", "owner", "due_date")
+ACCEPT_CODE = "accept"
 
 
 def value_of(item: dict, key: str):
@@ -227,15 +240,36 @@ def is_filled(value) -> bool:
     return False
 
 
+def needs_plan(item: dict) -> bool:
+    return item.get("grade") is not None and item["grade"] != "L"
+
+
 def missing_columns(item: dict, columns: list[dict]) -> list[dict]:
+    """Shown columns the item must fill but leaves empty: the required ones, plus the plan columns
+    for grades above L."""
+    plan = needs_plan(item)
     return [
         c
         for c in columns
         if c["isEnabled"]
-        and c["isRequired"]
+        and (c["isRequired"] or (plan and c["key"] in PLAN_COLUMNS))
         and c["dataType"] != "computed"
         and not is_filled(value_of(item, c["key"]))
     ]
+
+
+def plan_errors(item: dict, columns: list[dict], accept_ids: set[str]) -> list[str]:
+    """Grades above L may not say "no action needed" nor accept the risk (methodology 2.4.1)."""
+    if not needs_plan(item):
+        return []
+    shown = {c["key"] for c in columns if c["isEnabled"]}
+    v = mn.register
+    errors = []
+    if "need_action" in shown and item.get("needAction") == "no":
+        errors.append(v.plan_required)
+    if "response_type_id" in shown and item.get("responseTypeId") in accept_ids:
+        errors.append(v.accept_not_allowed)
+    return errors
 
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
@@ -292,13 +326,17 @@ def custom_value_errors(columns: list[dict], values: dict) -> list[str]:
     return errors
 
 
-def submit_errors(items: list[dict], columns: list[dict], top_min: int) -> list[str]:
+def submit_errors(
+    items: list[dict], columns: list[dict], top_min: int, accept_ids: set[str] | None = None
+) -> list[str]:
+    """Every reason a register cannot be sent. The TOP minimum applies while the TOP column is shown."""
     v = mn.register
     errors = [] if items else [v.no_items]
     for item in sorted(items, key=lambda i: i["seq"]):
         errors += [v.missing(item["seq"], c["label"]) for c in missing_columns(item, columns)]
+        errors += [v.rule(item["seq"], m) for m in plan_errors(item, columns, accept_ids or set())]
     top = sum(1 for i in items if i["isTop"])
-    if top < top_min:
+    if top < top_min and any(c["key"] == "is_top" and c["isEnabled"] for c in columns):
         errors.append(v.top_min(top, top_min))
     return errors
 

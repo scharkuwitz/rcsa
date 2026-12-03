@@ -97,6 +97,8 @@ async function apiFilledItem(request: APIRequestContext, ccId: string, n: number
       responseTypeId: register.ref.responseTypes[0].id,
       action: "Арга хэмжээ",
       owner: "Хариуцагч",
+      needAction: "yes",
+      dueDate: "2099-12-31",
       isTop: true,
     },
   });
@@ -131,34 +133,57 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   await drawer.getByLabel("Эрсдэлийн төрөл").selectOption({ label: "Санхүүгийн эрсдэл" });
   await drawer.getByRole("textbox", { name: "Эрсдэл", exact: true }).fill("Төлбөрийн алдаа");
   await drawer.getByLabel("Эрсдэлийн эх үүсвэр, шалтгаан").fill("Гар ажиллагаа");
-  // the matrix sets likelihood and impact together: L4 × I3 is H (17)
-  await drawer.getByRole("button", { name: /^Магадлал 4, Нөлөөлөл 3:/ }).click();
-  await expect(drawer.getByRole("combobox", { name: "Магадлал", exact: true })).toHaveValue("4");
-  await expect(drawer.getByRole("combobox", { name: "Нөлөөлөл", exact: true })).toHaveValue("3");
-  await drawer
-    .getByLabel("Шийдвэрлэх арга хэмжээний төрөл")
-    .selectOption({ label: "Эрсдэлийг бууруулах" });
-  await drawer
-    .getByRole("textbox", { name: "Шийдвэрлэх арга хэмжээ", exact: true })
-    .fill("Автоматжуулах");
-  await drawer.getByLabel("Хариуцагч").fill("Ерөнхий нягтлан");
-  await drawer.getByLabel("ТОП эрсдэл").check();
-  // autosave: the server scores it and the indicator shows the time
+  // current controls: a numbered list, one box per measure
+  await drawer.getByLabel("Одоогийн хяналтын арга хэмжээ").fill("Давхар хяналт");
+  await drawer.getByRole("button", { name: "+ Хяналтын арга хэмжээ нэмэх" }).click();
+  await drawer.getByLabel("Одоогийн хяналтын арга хэмжээ 2").fill("Сарын тулгалт");
+  // the 1–5 pickers: L4 × I3 is H (17); the level and grade show at once
+  await drawer.getByRole("button", { name: /^Магадлал 4:/ }).click();
+  await drawer.getByRole("button", { name: /^Нөлөөлөл 3:/ }).click();
+  await expect(drawer.getByRole("button", { name: /^Магадлал 4:/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(drawer.getByTestId("computed-grade")).toHaveText("H (17)");
   await expect(drawer.getByTestId("computed-level")).toHaveText("12");
+  await expect(
+    drawer.getByText("Шийдвэрлэх арга хэмжээний төлөвлөгөө заавал (2.4.1)"),
+  ).toBeVisible();
+  // an H risk needs a plan: «Тийм» is filled in, accepting it warns
+  await expect(drawer.getByLabel("Шинээр арга хэмжээ авах шаардлагатай эсэх")).toHaveValue("yes");
+  const response = drawer.getByLabel("Авах арга хэмжээний төрөл");
+  await response.selectOption({ label: "Эрсдэлийг хүлээн зөвшөөрөх" });
+  await expect(drawer.getByText(/Журмын 2.4.1-ээр зөвхөн L1–L6/)).toBeVisible();
+  await response.selectOption({ label: "Эрсдэлийг бууруулах" });
+  const action = drawer.getByLabel("Эрсдэлийг бууруулах арга хэмжээ ба шинээр ашиглах боломжууд");
+  await action.fill("Автоматжуулах");
+  await action.press("Enter");
+  await drawer
+    .getByLabel("Эрсдэлийг бууруулах арга хэмжээ ба шинээр ашиглах боломжууд 2")
+    .fill("Сургалт");
+  await drawer.getByLabel("Хариуцагч").fill("Ерөнхий нягтлан");
+  await drawer.getByLabel("Дуусгах хугацаа").fill("2099-12-31");
+  await drawer.getByLabel("ТОП эрсдэл эсэх").check();
+  // autosave: the indicator shows the time
   await expect(drawer.getByRole("status")).toHaveText(/^Хадгалагдсан \d\d:\d\d$/);
   await drawer.getByRole("button", { name: "Хаах" }).click();
   const row1 = page.locator('[data-item="1"]');
   await expect(row1.locator("[data-grade]")).toHaveText("H (17)");
   await expect(row1.locator("[data-complete]")).toHaveAttribute("data-complete", "true");
   await expect(page.getByTestId("top-count")).toHaveText("1/5");
+  // the lists are stored numbered, as the workbook writes them
+  const saved = (await (await page.request.get(`/api/cycle-companies/${ccId}`)).json()).register
+    .items[0];
+  expect(saved.currentControl).toBe("1. Давхар хяналт\n2. Сарын тулгалт");
+  expect(saved.action).toBe("1. Автоматжуулах\n2. Сургалт");
+  expect(saved.needAction).toBe("yes");
 
-  // Submitting too early lists every reason
+  // The checklist before sending: too few TOP risks, so «Илгээх» stays off
   await page.getByRole("button", { name: "Илгээх" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Илгээх" }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "ТОП эрсдэл дор хаяж 5 байх ёстой (одоо 1)" }),
-  ).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByTestId("submit-checks")).toContainText("ТОП эрсдэл: 1 (шаардлага 5)");
+  await expect(dialog.getByRole("button", { name: "Илгээх" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Болих" }).click();
 
   // Four more TOP items (through the API, as the same risk manager), then reload
   for (const n of [1, 2, 3, 5]) await apiFilledItem(page.request, ccId, n);
@@ -189,7 +214,6 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   await uiLogin(ap, AUDITOR);
   await expect(ap).toHaveURL(/\/auditor$/);
   await ap.goto(`/auditor/cycles/${id}`);
-  await ap.getByRole("tab", { name: "Компаниуд" }).click();
   await ap.getByRole("link", { name: `${COMPANY}: Бүртгэл харах` }).click();
   await expect(ap).toHaveURL(new RegExp(`/auditor/cycles/${id}/companies/${ccId}$`));
   await expect(ap.getByTestId("register-status")).toHaveText("Илгээсэн");
