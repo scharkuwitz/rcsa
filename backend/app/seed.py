@@ -1,4 +1,4 @@
-"""Idempotent seed: roles, lookups, reference data v1, 17 companies, dummy users.
+"""Idempotent seed: roles, lookups, reference data v1 (methodology, glossary, scales, matrix, ...), 17 companies, dummy users.
 
 Run: `uv run python -m app.seed`. Every row is upserted by its natural key; password hashes are set
 only when a user is created. Logins: auditor1..5@max.test and rm.<company code>@max.test.
@@ -55,7 +55,14 @@ async def seed() -> None:
                 {k: lk[k] for k in ("label", "description", "icon", "color", "order")},
             )
 
-        ref = await upsert("ref_versions", {"name": d["refVersion"]}, {"is_current": True})
+        # The seed version becomes current only while no version is: an edited one stays current.
+        has_current = await con.fetchval("SELECT EXISTS (SELECT 1 FROM ref_versions WHERE is_current)")
+        ref = await upsert(
+            "ref_versions",
+            {"name": d["refVersion"]},
+            {"methodology": d["methodology"], "terms": d["terms"]}
+            | ({} if has_current else {"is_current": True}),
+        )
         for t in d["riskTypes"]:
             await upsert(
                 "ref_risk_types",
@@ -67,7 +74,7 @@ async def seed() -> None:
                 await upsert(
                     "ref_scales",
                     {"ref_version_id": ref, "kind": kind, "score": s["score"]},
-                    {"label": s["label"], "description": s["description"]},
+                    {"label": s["label"], "description": s["description"], "frequency": s.get("frequency")},
                 )
         for c in d["matrixCells"]:
             await upsert(
@@ -85,7 +92,12 @@ async def seed() -> None:
             await upsert(
                 "ref_response_types",
                 {"ref_version_id": ref, "code": r["code"]},
-                {"label": r["label"], "description": r["description"], "order": r["order"]},
+                {
+                    "label": r["label"],
+                    "label_en": r["labelEn"],
+                    "description": r["description"],
+                    "order": r["order"],
+                },
             )
 
         companies = {}

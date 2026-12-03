@@ -149,8 +149,20 @@ export interface RegisterItem extends ItemValues {
 
 export interface RefData {
   riskTypes: { id: string; code: string; label: string; description: string }[];
-  responseTypes: { id: string; code: string; label: string; description: string }[];
-  scales: { kind: string; score: number; label: string; description: string }[];
+  responseTypes: {
+    id: string;
+    code: string;
+    label: string;
+    labelEn: string | null;
+    description: string;
+  }[];
+  scales: {
+    kind: string;
+    score: number;
+    label: string;
+    description: string;
+    frequency: string | null;
+  }[];
   matrixCells: { likelihood: number; impact: number; rank: number; gradeCode: string }[];
   grades: { code: string; label: string; description: string; color: string }[];
 }
@@ -243,6 +255,24 @@ export interface DashboardData {
   ref: RefData;
 }
 
+export interface Methodology {
+  goal: string;
+  importance: string;
+  method: string;
+  appetite: string;
+  reporting: string;
+  note: string;
+  /** The risk-management process steps (the regulation's 2.1). */
+  process: string[];
+}
+
+/** GET /api/reference: the current version of the methodology page. */
 export interface ReferenceData extends RefData {
+  id: string;
   version: string;
+  updatedAt: string;
+  methodology: Methodology;
+  terms: { term: string; definition: string }[];
+  /** Auditors only: risks recorded under each risk-type code (a used type cannot be deleted). */
+  typeUsage?: Record<string, number>;
 }

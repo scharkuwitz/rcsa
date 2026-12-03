@@ -320,3 +320,58 @@ test("both roles open the reference page from the sidebar", async ({ page }) => 
   await page.goto("/company/cycles");
   await expect(page).toHaveURL(/\/company$/);
 });
+
+test("an auditor edits the reference page into a new version", async ({ page }) => {
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  const base = (await db.query("SELECT id, name FROM ref_versions WHERE is_current")).rows[0];
+  try {
+    await uiLogin(page, AUDITOR);
+    await expect(page).toHaveURL(/\/auditor$/);
+    await page.getByRole("link", { name: "Аргачлал, лавлагаа" }).click();
+    await expect(page.getByRole("heading", { name: /^Нэр томъёо · \d+$/ })).toBeVisible();
+    await page.getByRole("button", { name: "Засах" }).click();
+    await expect(page.getByText("Засварын горим")).toBeVisible();
+
+    // Every problem is listed and nothing is saved.
+    await page.getByLabel("Төрөл 1: нэр", { exact: true }).fill("");
+    await page.getByLabel("Магадлал 1, нөлөөлөл 1: эрэмбийн оноо", { exact: true }).fill("25");
+    await page.getByRole("button", { name: "Хадгалах" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Эрсдэлийн төрлийн нэр хоосон байна")).toBeVisible();
+    await expect(dialog.getByText(/эрэмбийн оноо 1–25 хооронд/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Ойлголоо" }).click();
+
+    await page.getByLabel("Төрөл 1: нэр", { exact: true }).fill("Стратегийн эрсдэл (e2e)");
+    await page.getByLabel("Магадлал 1, нөлөөлөл 1: эрэмбийн оноо", { exact: true }).fill("1");
+    await page.getByRole("button", { name: "Нэмэх", exact: true }).click();
+    const terms = page.getByLabel(/^Нэр томъёо \d+$/);
+    await terms.last().fill("e2e нэр томъёо");
+    await page.getByRole("button", { name: "Хадгалах" }).first().click();
+    await expect(page.getByRole("status")).toContainText("Лавлагаа хадгалагдлаа");
+    await expect(page.getByRole("rowheader", { name: "1. Стратегийн эрсдэл (e2e)" })).toBeVisible();
+    await expect(page.getByRole("rowheader", { name: "e2e нэр томъёо" })).toBeVisible();
+
+    // Risk managers read the new version and cannot edit it.
+    await page.getByRole("button", { name: "Гарах" }).first().click();
+    await uiLogin(page, MANAGER);
+    await expect(page).toHaveURL(/\/company$/);
+    await page.goto("/reference");
+    await expect(page.getByRole("rowheader", { name: "e2e нэр томъёо" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Засах" })).toHaveCount(0);
+  } finally {
+    // Put the dev DB's current version back.
+    const cur = (await db.query("SELECT id FROM ref_versions WHERE is_current")).rows[0]?.id;
+    if (cur && cur !== base.id) {
+      await db.query("UPDATE risk_cycles SET ref_version_id = $1 WHERE ref_version_id = $2", [
+        base.id,
+        cur,
+      ]);
+      await db.query("UPDATE ref_versions SET is_current = false WHERE id = $1", [cur]);
+      await db.query("UPDATE ref_versions SET is_current = true WHERE id = $1", [base.id]);
+      await db.query("DELETE FROM audit_logs WHERE entity_id = $1", [cur]);
+      await db.query("DELETE FROM ref_versions WHERE id = $1", [cur]);
+    }
+    await db.end();
+  }
+});

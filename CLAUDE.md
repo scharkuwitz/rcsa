@@ -22,8 +22,9 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
 ## Backend (`backend/app`)
 
 - `main.py` app + `/api/health`, `/api/lookups`; `auth.py` login/logout/me + failed-login throttle;
-  `cycles.py` cycle setup; `registers.py` registers, items, submit; `dashboard.py` read-only views
-  (`/api/cycles/{id}/dashboard` for auditors, `/api/reference` for everyone).
+  `cycles.py` cycle setup; `registers.py` registers, items, submit; `dashboard.py` the auditor's
+  `/api/cycles/{id}/dashboard`; `reference.py` the methodology page (`GET /api/reference` for
+  everyone, `PUT` for auditors).
 - `rules.py` holds the pure rules (cycle status guards, column validation, register status machine,
   submit validation, scoring); `tests/test_rules.py` covers them. Routes apply them inside a
   transaction.
@@ -47,8 +48,9 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
   found. Client components call relative `/api/...` via `lib/api-client.ts`.
 - Design system (from the HTML sketch in `appendix/`): tokens in `app/globals.css` `@theme`
   (`bg-card`, `text-ink-3`, `border-line`, `bg-pri`, grade marks) plus component classes (`.btn`,
-  `.card`, `.kpi`, `.tbl`, `.badge`, `.in`, `.note`, `.hm`, `.seg`). Use them, not raw Tailwind palettes.
-  `components/app-shell.tsx` is the navy sidebar + top bar; the menu per role is in `components/nav.tsx`.
+  `.card`, `.kpi`, `.tbl`, `.badge`, `.in`, `.note`, `.hm`, `.seg`, `.ref-t`). Use them, not raw Tailwind
+  palettes. The accent is the logo's indigo (`pri`) with a little gold. `components/app-shell.tsx` is
+  the white sidebar with `app/logo_blue.png` + top bar; the menu per role is in `components/nav.tsx`.
 - Auth will move to the host application: this app is to be embedded in a main Next app that owns
   the session and passes a JWT (role, company) — the login page is temporary.
 - `lib/types.ts` mirrors the API's JSON shapes; `lib/register.ts` mirrors the completeness rule for
@@ -63,6 +65,9 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
   their own company's registers and never draft cycles.
 - Cycle `draft → open → closed`. Publish freezes columns, reference version and company set;
   after that only due date and note change. Close makes every register read-only.
+- Reference: an auditor's save never edits a version in place; it writes a new current version
+  (`v2`, `v3`, ...), draft cycles move to it, published cycles keep theirs. A risk type with risks
+  recorded under its code cannot be deleted. The seed makes `v1` current only when none is.
 - Register `draft → open` (publish) `→ in_progress` (first item, same transaction) `→ sent` (submit:
   ≥1 item, required columns filled, TOP count ≥ top_min; every failure is returned). Sent is read-only.
 - Autosave PATCHes changed fields with the `updatedAt` last seen; a newer row is 409. The server

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app import rules
+from app import mn, rules
 from app.http import HttpError, User
 
 CELLS = json.loads((Path(__file__).parents[1] / "app" / "data" / "seed.json").read_text(encoding="utf-8"))[
@@ -176,3 +176,90 @@ def test_publish_errors():
         "Дор хаяж нэг компани сонгоно уу",
         "Дуусах огноо эхлэх огнооноос өмнө байж болохгүй",
     ]
+
+
+SEED = json.loads((Path(__file__).parents[1] / "app" / "data" / "seed.json").read_text(encoding="utf-8"))
+
+
+def seed_reference() -> dict:
+    """The seed's reference data in the shape of a reference edit."""
+    return {
+        "methodology": SEED["methodology"],
+        "terms": [dict(t) for t in SEED["terms"]],
+        "riskTypes": [
+            {"code": t["code"], "label": t["label"], "description": t["description"]}
+            for t in SEED["riskTypes"]
+        ],
+        "scales": [
+            {"kind": kind, "score": s["score"], "label": s["label"], "description": s["description"]}
+            for kind, key in (("probability", "probabilityScale"), ("impact", "impactScale"))
+            for s in SEED[key]
+        ],
+        "grades": [
+            {"code": g["code"], "label": g["label"], "description": g["description"]} for g in SEED["grades"]
+        ],
+        "responseTypes": [
+            {"code": r["code"], "label": r["label"], "description": r["description"]}
+            for r in SEED["responseTypes"]
+        ],
+        "matrixCells": [dict(c) for c in SEED["matrixCells"]],
+    }
+
+
+TYPES = {t["code"]: t["label"] for t in SEED["riskTypes"]}
+RESPONSES = {r["code"] for r in SEED["responseTypes"]}
+
+
+def test_reference_edit_accepts_the_seed_and_new_types():
+    doc = seed_reference()
+    assert rules.reference_errors(doc, TYPES, RESPONSES, {}) == []
+    doc["riskTypes"].insert(-1, {"code": None, "label": "Шинэ төрөл", "description": ""})
+    doc["riskTypes"] = [t for t in doc["riskTypes"] if t["code"] != "hr"]  # unused: may go
+    assert rules.reference_errors(doc, TYPES, RESPONSES, {"it": 3}) == []
+
+
+def test_reference_edit_lists_every_problem():
+    doc = seed_reference()
+    doc["riskTypes"][0]["label"] = " "
+    doc["riskTypes"][1]["label"] = doc["riskTypes"][2]["label"].upper()
+    doc["riskTypes"] = [t for t in doc["riskTypes"] if t["code"] != "it"]
+    doc["scales"][0]["label"] = ""
+    doc["terms"].append({"term": "", "definition": "x"})
+    doc["grades"][0]["label"] = ""
+    doc["responseTypes"][0]["label"] = ""
+    doc["matrixCells"][0]["rank"] = doc["matrixCells"][1]["rank"]
+    doc["methodology"] = {**doc["methodology"], "process": ["", "x"]}
+    v = mn.reference
+    assert rules.reference_errors(doc, TYPES, RESPONSES, {"it": 2}) == [
+        v.empty_step,
+        v.empty_term,
+        v.empty_type,
+        v.duplicate_type,
+        v.used_type(TYPES["it"], 2),
+        v.empty_scale,
+        v.empty_grade,
+        v.empty_response,
+        v.bad_ranks,
+    ]
+
+
+def test_reference_edit_keeps_the_fixed_shape():
+    for broken in (
+        lambda d: d["scales"].pop(),
+        lambda d: d["grades"].pop(),
+        lambda d: d["responseTypes"].pop(),
+        lambda d: d["matrixCells"].pop(),
+        lambda d: d["riskTypes"].append({"code": "nope", "label": "Өөр", "description": ""}),
+        lambda d: d["matrixCells"][0].update(gradeCode="X"),
+    ):
+        doc = seed_reference()
+        broken(doc)
+        assert mn.reference.bad_structure in rules.reference_errors(doc, TYPES, RESPONSES, {})
+    doc = seed_reference()
+    doc["matrixCells"][0]["rank"] = 26
+    assert rules.reference_errors(doc, TYPES, RESPONSES, {}) == [mn.reference.bad_ranks]
+
+
+def test_next_version_name():
+    assert rules.next_version_name([]) == "v1"
+    assert rules.next_version_name(["v1", "v10", "v2", "draft"]) == "v11"

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { mn } from "@/lib/i18n/mn";
 import { useHydrated } from "@/lib/use-hydrated";
 
-/** Icon button that ends the session; `onNav` styles it for the navy sidebar. */
+/** Icon button that ends the session; `onNav` opens its error upwards (sidebar footer). */
 export function LogoutButton({ onNav }: { onNav?: boolean }) {
   const router = useRouter();
   const [error, setError] = useState(false);
@@ -33,9 +33,7 @@ export function LogoutButton({ onNav }: { onNav?: boolean }) {
         disabled={!hydrated}
         aria-label={mn.nav.logout}
         title={mn.nav.logout}
-        className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-60 ${
-          onNav ? "text-white/70 hover:bg-white/10 hover:text-white" : "text-ink-3 hover:bg-app"
-        }`}
+        className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-3 hover:bg-app hover:text-ink disabled:opacity-60"
       >
         <LogOut aria-hidden className="h-4 w-4" />
       </button>
