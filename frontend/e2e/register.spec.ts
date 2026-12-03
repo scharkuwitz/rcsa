@@ -156,7 +156,7 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   await expect(drawer.getByText(/Журмын 2.4.1-ээр зөвхөн L1–L6/)).toBeVisible();
   await response.selectOption({ label: "Эрсдэлийг бууруулах" });
   const action = drawer.getByLabel("Эрсдэлийг бууруулах арга хэмжээ ба шинээр ашиглах боломжууд");
-  await action.fill("Автоматжуулах");
+  await action.fill("Автоматжуулах, үе шат 1) төлөвлөх");
   await action.press("Enter");
   await drawer
     .getByLabel("Эрсдэлийг бууруулах арга хэмжээ ба шинээр ашиглах боломжууд 2")
@@ -175,7 +175,7 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   const saved = (await (await page.request.get(`/api/cycle-companies/${ccId}`)).json()).register
     .items[0];
   expect(saved.currentControl).toBe("1. Давхар хяналт\n2. Сарын тулгалт");
-  expect(saved.action).toBe("1. Автоматжуулах\n2. Сургалт");
+  expect(saved.action).toBe("1. Автоматжуулах, үе шат 1) төлөвлөх\n2. Сургалт");
   expect(saved.needAction).toBe("yes");
 
   // The checklist before sending: too few TOP risks, so «Илгээх» stays off
@@ -203,6 +203,14 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   await row1.getByRole("button", { name: "№1 эрсдэл", exact: true }).click();
   await expect(drawer.getByLabel("Хариуцагч")).toHaveJSProperty("readOnly", true);
   await expect(drawer.getByRole("button", { name: "Эрсдэл устгах" })).toHaveCount(0);
+  // reopened, the list has its two entries back; "1)" inside an entry is not a new one
+  const measures = "Эрсдэлийг бууруулах арга хэмжээ ба шинээр ашиглах боломжууд";
+  await expect(drawer.getByRole("textbox", { name: measures, exact: true })).toHaveValue(
+    "Автоматжуулах, үе шат 1) төлөвлөх",
+  );
+  await expect(drawer.getByRole("textbox", { name: `${measures} 2`, exact: true })).toHaveValue(
+    "Сургалт",
+  );
   // and the API agrees
   expect(
     (await page.request.post(`/api/cycle-companies/${ccId}/items`, { data: {} })).status(),

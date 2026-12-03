@@ -2,7 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -17,12 +17,22 @@ export function NewCycleButton({ year }: { year: number }) {
   const hydrated = useHydrated();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
-  // Next hides this page (running effect cleanups) when it navigates to the new cycle and shows it
-  // again on Back: unlock the button then. While the navigation runs the page stays visible, so a
-  // second click cannot create a second draft.
-  useEffect(() => () => setPending(false), []);
+  // Next hides this page (running effect cleanups) when it navigates away and shows it again on
+  // Back. A create that finished stays locked until the page is hidden, then unlocks for the next
+  // visit; one still in flight stays locked until it settles. A create that settles after the
+  // auditor left does not pull them to the new cycle.
+  const visible = useRef(false);
+  const inFlight = useRef(false);
+  useEffect(() => {
+    visible.current = true;
+    return () => {
+      visible.current = false;
+      if (!inFlight.current) setPending(false);
+    };
+  }, []);
 
   async function create() {
+    inFlight.current = true;
     setPending(true);
     setError(null);
     const res = await api<{ id: string }>("/api/cycles", {
@@ -36,12 +46,14 @@ export function NewCycleButton({ year }: { year: number }) {
         note: null,
       },
     });
+    inFlight.current = false;
     if (!res.ok) {
       setPending(false);
       setError(res);
       return;
     }
-    router.push(`/auditor/cycles/${res.data.id}`);
+    if (visible.current) router.push(`/auditor/cycles/${res.data.id}`);
+    else setPending(false);
   }
 
   return (

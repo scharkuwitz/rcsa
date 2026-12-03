@@ -6,15 +6,25 @@ import { mn } from "@/lib/i18n/mn";
 /** The server's limit for the stored text (numbering and line breaks included). */
 export const MAX_LENGTH = 4000;
 
-/** Splits stored text ("1. a\n2. b") back into its lines; plain text is one line. */
+const MARKER = /^\d{1,2}[.)]\s+/;
+
+/**
+ * Splits stored text ("1. a\n2. b") back into its entries. Only a marker at the start of a line
+ * begins an entry (other lines continue the one before), and only text `joinList` could have
+ * numbered (starting with a marker, two or more entries) is split; anything else is one entry, so
+ * `parseList(joinList(lines))` keeps every entry as typed.
+ */
 export function parseList(text: string): string[] {
   const s = text.trim();
   if (!s) return [""];
-  const parts = s
-    .split(/(?:^|\s)\d{1,2}[.)]\s+/)
-    .map((x) => x.trim())
-    .filter(Boolean);
-  return parts.length ? parts : [s];
+  const lines = s.split("\n");
+  if (!MARKER.test(lines[0]) || lines.filter((l) => MARKER.test(l)).length < 2) return [s];
+  const entries: string[] = [];
+  for (const line of lines) {
+    if (MARKER.test(line)) entries.push(line.replace(MARKER, ""));
+    else entries[entries.length - 1] += `\n${line}`;
+  }
+  return entries.map((x) => x.trim());
 }
 
 /** One line stays plain; several become "1. a\n2. b", as the workbook writes them. */
