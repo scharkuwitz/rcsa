@@ -124,7 +124,7 @@ export function ColumnsEditor({
                     type="checkbox"
                     aria-label={`${c.label}: ${t.show}`}
                     checked={c.isEnabled}
-                    disabled={c.isLocked}
+                    disabled={!editable || c.isLocked}
                     onChange={(e) => show(c.key, e.target.checked)}
                   />
                   <div>

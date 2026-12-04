@@ -129,6 +129,9 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await expect(page.getByTestId("cycle-status")).toHaveText("Нээлттэй");
   await expect(companiesCard.locator("[data-status=open]")).toHaveCount(2);
   await expect(columnsCard.getByText("Цикл нийтлэгдсэн тул")).toBeVisible();
+  // frozen for good: an unlocked checkbox that could be toggled would leave an unsavable change
+  await expect(columnsCard.getByLabel("Эрсдэлийн тайлбар: харуулах")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Хадгалах" })).toBeDisabled();
 
   // Back restores the list, refreshed: the cycle shows as open with two new companies
   await page.goBack();
