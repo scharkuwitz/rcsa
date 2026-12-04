@@ -291,6 +291,19 @@ test("«+ Шинэ эрсдэл» saves the open risk and opens a blank one; the
   await expect(drawer.getByLabel("Хариуцагч")).toHaveValue("");
   const { register } = await (await page.request.get(`/api/cycle-companies/${ccId}`)).json();
   expect(register.items.map((x: { owner: string }) => x.owner)).toEqual(["Эхний хүн", ""]);
+
+  // an unsaved draft survives a click on the back link until the user agrees to drop it
+  await drawer.getByLabel("Хариуцагч").fill("Хадгалаагүй");
+  const back = page.getByRole("link", { name: /Миний бүртгэл рүү буцах/ });
+  await back.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Хадгалаагүй өөрчлөлт устах болно");
+  await dialog.getByRole("button", { name: "Болих" }).click();
+  await expect(page).toHaveURL(new RegExp(`/company/cycles/${ccId}$`));
+  await expect(drawer.getByLabel("Хариуцагч")).toHaveValue("Хадгалаагүй");
+  await back.click();
+  await dialog.getByRole("button", { name: "Үргэлжлүүлэх" }).click();
+  await expect(page).toHaveURL(/\/company$/);
 });
 
 test("registers are closed to other companies and writes to auditors", async ({ request }) => {

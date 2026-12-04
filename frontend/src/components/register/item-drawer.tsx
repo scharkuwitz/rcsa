@@ -419,7 +419,11 @@ export function ItemDrawer({
           </button>
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-5 py-[18px]">
+      {/* Disabled while a request runs: an edit made then would be lost when the save clears the draft. */}
+      <fieldset
+        disabled={busy}
+        className="m-0 flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto border-0 px-5 py-[18px]"
+      >
         {problem && (
           <div role="alert" className="note note-warn flex flex-col gap-2">
             <p>{problem.message}</p>
@@ -448,7 +452,7 @@ export function ItemDrawer({
           const cols = inSection(s);
           return cols.length ? section(s, <div className="fg">{cols.map(field)}</div>) : null;
         })}
-      </div>
+      </fieldset>
       {!readOnly && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
           <button type="button" className={primaryButton} onClick={onSave} disabled={busy}>

@@ -86,13 +86,31 @@ function RegisterView({
     | null
   >(null);
   const dirty = draft !== null;
-  // Closing or reloading the tab would lose the draft: ask the browser to warn instead.
+  // Leaving with a draft would lose it. Closing or reloading the tab: the browser warns. In-app links
+  // (back link, sidebar) navigate without any such event, so their clicks are caught and confirmed.
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+        return;
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!a || (a.getAttribute("target") ?? "_self") !== "_self" || a.hasAttribute("download"))
+        return;
+      const url = new URL((a as HTMLAnchorElement).href);
+      if (url.origin !== location.origin) return;
+      if (url.pathname === location.pathname && url.search === location.search) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setConfirm({ kind: "discard", then: () => router.push(url.pathname + url.search + url.hash) });
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [dirty, router]);
 
   const readOnly = !initial.writable || status === "sent" || stale !== null;
   const editable = mode === "company" && !readOnly;
