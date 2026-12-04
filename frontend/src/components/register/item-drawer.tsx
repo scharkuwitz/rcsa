@@ -3,7 +3,7 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 import { mn } from "@/lib/i18n/mn";
-import type { ColumnSpec, ItemValues, RefData, RegisterItem } from "@/lib/types";
+import type { ColumnSpec, RefData, RegisterItem } from "@/lib/types";
 import {
   ACCEPT_CODE,
   PLAN_COLUMNS,
@@ -13,11 +13,10 @@ import {
   valueOf,
 } from "@/lib/register";
 import type { LookupView } from "../status-chip";
-import { dangerButton, secondaryButton } from "../cycles/ui";
+import { dangerButton, primaryButton, secondaryButton } from "../cycles/ui";
+import type { ItemChange } from "./item-change";
 import { GradeChip } from "./grade";
 import { NumberedList } from "./numbered-list";
-
-export type ItemChange = Partial<ItemValues>;
 
 /** The change that sets a column to a value (custom columns go into customValues). */
 function changeFor(key: string, value: unknown): ItemChange {
@@ -53,8 +52,9 @@ const LISTS: Record<string, "control" | "action"> = {
 /**
  * Side panel with one risk, laid out as the sketch's form: the definition fields, 1–5 pickers for
  * likelihood and impact with the live level and grade, the response plan (numbered lists for current
- * and planned measures), monitoring and custom fields. Every change goes to `onChange`, which
- * autosaves it. Mount one per item (`key`), so per-item state starts fresh.
+ * and planned measures), monitoring and custom fields. `item` is the saved item with the unsaved
+ * draft applied; every edit goes to `onChange` and nothing is stored until «Хадгалах» (or
+ * «+ Шинэ эрсдэл», which saves and opens a blank one). Mount one per item (`key`).
  */
 export function ItemDrawer({
   item,
@@ -65,9 +65,12 @@ export function ItemDrawer({
   topMin,
   readOnly,
   saveLabel,
+  busy,
   problem,
   onChange,
   onClose,
+  onSave,
+  onSaveNew,
   onDelete,
 }: {
   item: RegisterItem;
@@ -78,11 +81,15 @@ export function ItemDrawer({
   topMin: number;
   readOnly: boolean;
   saveLabel: React.ReactNode;
+  /** A request is running: the buttons wait. */
+  busy: boolean;
   /** A failed save or a conflict, repeated here because the drawer may cover the page's banners. */
   problem: { message: string; details: string[]; reload: boolean } | null;
   onChange: (change: ItemChange) => void;
   onClose: () => void;
-  onDelete?: () => void;
+  onSave: () => void;
+  onSaveNew: () => void;
+  onDelete: () => void;
 }) {
   // As in the sketch, «шаардлагатай эсэх» follows the grade until the risk manager picks it.
   const [needTouched, setNeedTouched] = useState(item.needAction !== null);
@@ -287,7 +294,7 @@ export function ItemDrawer({
   const g = grade ? ref.grades.find((x) => x.code === grade) : null;
   const evalBox = (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-3.5 sm:grid-cols-2">
+      <div className="flex flex-col gap-4">
         {(["likelihood", "impact"] as const).map((kind) => {
           const c = shown(kind);
           if (!c) return null;
@@ -412,7 +419,11 @@ export function ItemDrawer({
           </button>
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-5 py-[18px]">
+      {/* Disabled while a request runs: an edit made then would be lost when the save clears the draft. */}
+      <fieldset
+        disabled={busy}
+        className="m-0 flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto border-0 px-5 py-[18px]"
+      >
         {problem && (
           <div role="alert" className="note note-warn flex flex-col gap-2">
             <p>{problem.message}</p>
@@ -441,14 +452,25 @@ export function ItemDrawer({
           const cols = inSection(s);
           return cols.length ? section(s, <div className="fg">{cols.map(field)}</div>) : null;
         })}
-        {!readOnly && onDelete && (
-          <div className="border-t border-line-2 pt-4">
-            <button type="button" className={dangerButton} onClick={onDelete}>
-              {mn.register.deleteItem}
-            </button>
-          </div>
-        )}
-      </div>
+      </fieldset>
+      {!readOnly && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
+          <button type="button" className={primaryButton} onClick={onSave} disabled={busy}>
+            {mn.register.save}
+          </button>
+          <button type="button" className={secondaryButton} onClick={onSaveNew} disabled={busy}>
+            + {mn.register.newRisk}
+          </button>
+          <button
+            type="button"
+            className={`${dangerButton} ml-auto`}
+            onClick={onDelete}
+            disabled={busy}
+          >
+            {mn.register.deleteItem}
+          </button>
+        </div>
+      )}
     </aside>
   );
 }
