@@ -164,9 +164,18 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   await drawer.getByLabel("Хариуцагч").fill("Ерөнхий нягтлан");
   await drawer.getByLabel("Дуусгах хугацаа").fill("2099-12-31");
   await drawer.getByLabel("ТОП эрсдэл эсэх").check();
-  // autosave: the indicator shows the time
-  await expect(drawer.getByRole("status")).toHaveText(/^Хадгалагдсан \d\d:\d\d$/);
+  // nothing is stored until «Хадгалах»; leaving first asks, and staying keeps the draft
+  await expect(drawer.getByRole("status")).toHaveText("Хадгалаагүй өөрчлөлттэй");
+  expect(
+    (await (await page.request.get(`/api/cycle-companies/${ccId}`)).json()).register.items[0].risk,
+  ).toBe("");
   await drawer.getByRole("button", { name: "Хаах" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Болих" }).click();
+  await expect(drawer.getByRole("textbox", { name: "Эрсдэл", exact: true })).toHaveValue(
+    "Төлбөрийн алдаа",
+  );
+  await drawer.getByRole("button", { name: "Хадгалах", exact: true }).click();
+  await expect(drawer).toHaveCount(0);
   const row1 = page.locator('[data-item="1"]');
   await expect(row1.locator("[data-grade]")).toHaveText("H (17)");
   await expect(row1.locator("[data-complete]")).toHaveAttribute("data-complete", "true");
@@ -231,15 +240,14 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   await auditorContext.close();
 });
 
-test("an edit made elsewhere stops autosave with a reload prompt", async ({ page }) => {
+test("an edit made elsewhere stops saving with a reload prompt", async ({ page }) => {
   const { ccId } = await publishCycle(page.request, `E2E 409 ${Date.now()}`, 1);
   await uiLogin(page, MANAGER);
   await expect(page).toHaveURL(/\/company$/);
   await page.goto(`/company/cycles/${ccId}`);
   await page.getByRole("button", { name: "+ Шинэ эрсдэл нэмэх" }).click();
   const drawer = page.getByTestId("item-drawer");
-  await drawer.getByLabel("Хариуцагч").fill("Би");
-  await expect(drawer.getByRole("status")).toHaveText(/^Хадгалагдсан/);
+  await expect(drawer.getByRole("heading", { level: 2 })).toHaveText("№1 эрсдэл");
   // another session saves the same item
   const { register } = await (await page.request.get(`/api/cycle-companies/${ccId}`)).json();
   const item = register.items[0];
@@ -250,7 +258,8 @@ test("an edit made elsewhere stops autosave with a reload prompt", async ({ page
       })
     ).status(),
   ).toBe(200);
-  await drawer.getByLabel("Хариуцагч").fill("Би дахин");
+  await drawer.getByLabel("Хариуцагч").fill("Би");
+  await drawer.getByRole("button", { name: "Хадгалах", exact: true }).click();
   // the drawer itself says the save failed and offers the reload (it may cover the page banner)
   await expect(drawer.getByRole("alert")).toContainText("өөр хэрэглэгч өөрчилсөн");
   await expect(drawer.getByRole("status")).toHaveText("Хадгалж чадсангүй");
@@ -261,6 +270,27 @@ test("an edit made elsewhere stops autosave with a reload prompt", async ({ page
     .getByRole("button", { name: "№1 эрсдэл", exact: true })
     .click();
   await expect(page.getByTestId("item-drawer").getByLabel("Хариуцагч")).toHaveValue("Өөр хүн");
+});
+
+test("«+ Шинэ эрсдэл» saves the open risk and opens a blank one; the pickers are stacked", async ({
+  page,
+}) => {
+  const { ccId } = await publishCycle(page.request, `E2E шинэ ${Date.now()}`, 1);
+  await uiLogin(page, MANAGER);
+  await expect(page).toHaveURL(/\/company$/);
+  await page.goto(`/company/cycles/${ccId}`);
+  await page.getByRole("button", { name: "+ Шинэ эрсдэл нэмэх" }).click();
+  const drawer = page.getByTestId("item-drawer");
+  await drawer.getByLabel("Хариуцагч").fill("Эхний хүн");
+  // likelihood above impact, not side by side
+  const l = await drawer.getByRole("group", { name: /^Магадлал/ }).boundingBox();
+  const i = await drawer.getByRole("group", { name: /^Нөлөөлөл/ }).boundingBox();
+  expect(i!.y).toBeGreaterThan(l!.y + l!.height - 1);
+  await drawer.getByRole("button", { name: "+ Шинэ эрсдэл", exact: true }).click();
+  await expect(drawer.getByRole("heading", { level: 2 })).toHaveText("№2 эрсдэл");
+  await expect(drawer.getByLabel("Хариуцагч")).toHaveValue("");
+  const { register } = await (await page.request.get(`/api/cycle-companies/${ccId}`)).json();
+  expect(register.items.map((x: { owner: string }) => x.owner)).toEqual(["Эхний хүн", ""]);
 });
 
 test("registers are closed to other companies and writes to auditors", async ({ request }) => {

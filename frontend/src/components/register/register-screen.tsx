@@ -12,7 +12,7 @@ import type { RegisterData, RegisterItem } from "@/lib/types";
 import { itemProblems, needsPlan } from "@/lib/register";
 import { ConfirmDialog, ErrorBox, Notice, primaryButton, secondaryButton } from "../cycles/ui";
 import { StatusChip, type LookupView } from "../status-chip";
-import { applyChange, ItemAutosave, type ItemChange } from "./autosave";
+import { applyChange, mergeChange, type ItemChange } from "./item-change";
 import { GRADE_ORDER, GradeChip, GradeDot } from "./grade";
 import { ItemDrawer } from "./item-drawer";
 import { OverdueBadge } from "./badges";
@@ -31,7 +31,8 @@ interface ScreenProps {
 const hm = (iso: string) => formatDateTime(iso).slice(11);
 
 /**
- * A company's risk register: the table, the item drawer, autosave and submit. The risk manager edits
+ * A company's risk register: the table, the item drawer (saved by its button, never behind the
+ * user's back) and submit. The risk manager edits
  * it; the auditor gets the same screen read-only, refreshed every 30 s while visible. The view is
  * rebuilt from the server whenever the register's revision changes; the selected item is kept here,
  * outside it, so it survives that.
@@ -72,55 +73,31 @@ function RegisterView({
   const [items, setItems] = useState(initial.items);
   const [status, setStatus] = useState(initial.status);
   const [sort, setSort] = useState<"seq" | "rank">("seq");
-  const [activeSaves, setActiveSaves] = useState(0);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [stale, setStale] = useState<string | null>(null);
   const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  // What the user typed into the open risk and has not saved yet.
+  const [draft, setDraft] = useState<{ id: string; change: ItemChange } | null>(null);
   const [confirm, setConfirm] = useState<
-    { kind: "submit" } | { kind: "delete"; id: string; seq: number } | null
+    | { kind: "submit" }
+    | { kind: "delete"; id: string; seq: number }
+    | { kind: "discard"; then: () => void }
+    | null
   >(null);
-  const [autosave] = useState(
-    () =>
-      new ItemAutosave(
-        {
-          delayMs: 800,
-          save: (id, change, updatedAt) =>
-            api<{ item: RegisterItem }>(`/api/items/${id}`, {
-              method: "PATCH",
-              body: { ...change, updatedAt },
-            }),
-          onSaved: (item, unsent) => {
-            setItems((list) =>
-              list.map((i) => (i.id === item.id ? (unsent ? applyChange(item, unsent) : item) : i)),
-            );
-            setSavedAt(new Date().toISOString());
-            setError(null);
-          },
-          onStale: (message) => setStale(message),
-          onError: setError,
-          onActiveChange: setActiveSaves,
-        },
-        initial.items,
-      ),
-  );
-  // Leaving the page (or Next hiding it) sends whatever is still waiting for the debounce.
-  useEffect(() => () => void autosave.flushAll(), [autosave]);
-  // Closing or reloading the tab cannot wait for a save: ask the browser to warn instead.
+  const dirty = draft !== null;
+  // Closing or reloading the tab would lose the draft: ask the browser to warn instead.
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => {
-      // After a conflict nothing more can be saved; the reload button is how to recover.
-      if (autosave.stale || !autosave.hasUnsaved()) return;
-      void autosave.flushAll();
-      e.preventDefault();
-    };
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [autosave]);
+  }, [dirty]);
 
   const readOnly = !initial.writable || status === "sent" || stale !== null;
   const editable = mode === "company" && !readOnly;
-  const selected = items.find((i) => i.id === selectedId) ?? null;
+  const saved = items.find((i) => i.id === selectedId) ?? null;
+  const selected = saved && draft?.id === saved.id ? applyChange(saved, draft.change) : saved;
   const topCount = items.filter((i) => i.isTop).length;
   const sorted = [...items].sort((a, b) =>
     sort === "rank" ? (b.rank ?? 0) - (a.rank ?? 0) || a.seq - b.seq : a.seq - b.seq,
@@ -154,15 +131,61 @@ function RegisterView({
   ];
   const ready = checks.every(([ok]) => ok);
 
-  function change(id: string, c: ItemChange) {
-    setItems((list) => list.map((i) => (i.id === id ? applyChange(i, c) : i)));
-    autosave.change(id, c);
+  function edit(id: string, c: ItemChange) {
+    setDraft((d) => ({ id, change: mergeChange(d?.id === id ? d.change : {}, c) }));
+  }
+
+  /** Runs `action` now, or after the user agrees to drop the unsaved draft. */
+  function leave(action: () => void) {
+    if (dirty) setConfirm({ kind: "discard", then: action });
+    else action();
   }
 
   /** A refused write: show why, and reload when the status changed under us (sent, closed). */
   function refused(res: { status: number; message: string; details: string[] }) {
     setError(res);
     if (res.status === 409 || res.status === 404) router.refresh();
+  }
+
+  /** Sends the changed fields with the `updatedAt` last seen; false (with the reason shown) if refused. */
+  async function saveItem(id: string, change: ItemChange): Promise<boolean> {
+    const current = items.find((i) => i.id === id);
+    if (!current) return false;
+    setBusy(true);
+    setError(null);
+    const res = await api<{ item: RegisterItem }>(`/api/items/${id}`, {
+      method: "PATCH",
+      body: { ...change, updatedAt: current.updatedAt },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      // Someone else changed or deleted it: nothing more can be saved until the screen reloads.
+      if (res.status === 409 || res.status === 404) setStale(res.message);
+      else setError(res);
+      return false;
+    }
+    setItems((list) => list.map((i) => (i.id === id ? res.data.item : i)));
+    setSavedAt(new Date().toISOString());
+    return true;
+  }
+
+  /** «Хадгалах» in the drawer: saves the draft, then `next` (close, or open a blank risk). */
+  async function saveDraft(next: "close" | "new") {
+    if (draft && !(await saveItem(draft.id, draft.change))) return;
+    setDraft(null);
+    if (next === "new") await addItem();
+    else onSelect(null);
+  }
+
+  async function toggleTop(item: RegisterItem) {
+    if (!(await saveItem(item.id, { isTop: !item.isTop }))) return;
+    // The star is saved at once: a draft of the same risk must not undo it later.
+    setDraft((d) => {
+      if (d?.id !== item.id || !("isTop" in d.change)) return d;
+      const rest = { ...d.change };
+      delete rest.isTop;
+      return Object.keys(rest).length ? { id: d.id, change: rest } : null;
+    });
   }
 
   async function addItem() {
@@ -174,7 +197,6 @@ function RegisterView({
     );
     setBusy(false);
     if (!res.ok) return refused(res);
-    autosave.track(res.data.item);
     setItems((list) => [...list, res.data.item]);
     setStatus(res.data.status);
     onSelect(res.data.item.id);
@@ -183,26 +205,18 @@ function RegisterView({
   async function deleteItem(id: string) {
     setBusy(true);
     setError(null);
-    await autosave.forget(id);
     const res = await api(`/api/items/${id}`, { method: "DELETE" });
     setBusy(false);
     setConfirm(null);
     if (!res.ok) return refused(res);
     setItems((list) => list.filter((i) => i.id !== id));
+    setDraft(null);
     onSelect(null);
   }
 
   async function submit() {
     setBusy(true);
     setError(null);
-    await autosave.flushAll();
-    // Never submit over an edit that did not reach the server: submitting locks the register.
-    if (autosave.stale || autosave.hasUnsaved()) {
-      setBusy(false);
-      setConfirm(null);
-      if (!autosave.stale) setError({ message: mn.register.unsavedSubmit, details: [] });
-      return;
-    }
     const res = await api<{ register: RegisterData }>(`/api/cycle-companies/${initial.id}/submit`, {
       method: "POST",
     });
@@ -213,15 +227,15 @@ function RegisterView({
     router.refresh();
   }
 
-  // A failed or refused save must never leave the last "saved" time on screen.
-  const saveFailed = stale !== null || (error !== null && autosave.hasUnsaved());
-  const saveLabel = saveFailed
-    ? mn.register.saveFailed
-    : activeSaves > 0
-      ? mn.register.saving
-      : savedAt
-        ? mn.register.savedAt(hm(savedAt))
-        : "";
+  // What the header says about the open risk: conflict, unsaved edits, or when it was last saved.
+  const saveLabel =
+    stale !== null
+      ? mn.register.saveFailed
+      : dirty
+        ? mn.register.unsaved
+        : savedAt
+          ? mn.register.savedAt(hm(savedAt))
+          : "";
   const t = mn.register.table;
 
   return (
@@ -274,7 +288,7 @@ function RegisterView({
               <button
                 type="button"
                 className={secondaryButton}
-                onClick={addItem}
+                onClick={() => leave(() => void addItem())}
                 disabled={busy || !hydrated}
               >
                 + {mn.register.addItem}
@@ -282,7 +296,11 @@ function RegisterView({
               <button
                 type="button"
                 className={primaryButton}
-                onClick={() => setConfirm({ kind: "submit" })}
+                onClick={() =>
+                  dirty
+                    ? setError({ message: mn.register.unsavedSubmit, details: [] })
+                    : setConfirm({ kind: "submit" })
+                }
                 disabled={busy || !hydrated}
               >
                 <Send aria-hidden className="h-4 w-4" />
@@ -390,7 +408,7 @@ function RegisterView({
                   <tr
                     key={item.id}
                     data-item={item.seq}
-                    onClick={() => onSelect(item.id)}
+                    onClick={() => leave(() => onSelect(item.id))}
                     className={`cursor-pointer ${item.id === selectedId ? "bg-pri-soft!" : ""}`}
                   >
                     <td>
@@ -401,7 +419,7 @@ function RegisterView({
                         className="font-mono font-semibold text-pri hover:underline"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onSelect(item.id);
+                          leave(() => onSelect(item.id));
                         }}
                       >
                         {item.seq}
@@ -449,10 +467,10 @@ function RegisterView({
                           type="button"
                           aria-label={`${mn.register.item(item.seq)}: ${t.top}`}
                           aria-pressed={item.isTop}
-                          disabled={!editable || !hydrated}
+                          disabled={!editable || !hydrated || busy}
                           onClick={(e) => {
                             e.stopPropagation();
-                            change(item.id, { isTop: !item.isTop });
+                            void toggleTop(item);
                           }}
                           className="disabled:cursor-default"
                         >
@@ -482,6 +500,7 @@ function RegisterView({
           sections={sections}
           readOnly={!editable}
           saveLabel={mode === "company" ? saveLabel : ""}
+          busy={busy}
           problem={
             stale
               ? { message: stale, details: [], reload: true }
@@ -489,11 +508,10 @@ function RegisterView({
                 ? { ...error, reload: false }
                 : null
           }
-          onChange={(c) => change(selected.id, c)}
-          onClose={() => {
-            void autosave.flush(selected.id);
-            onSelect(null);
-          }}
+          onChange={(c) => edit(selected.id, c)}
+          onClose={() => leave(() => onSelect(null))}
+          onSave={() => void saveDraft("close")}
+          onSaveNew={() => void saveDraft("new")}
           onDelete={() => setConfirm({ kind: "delete", id: selected.id, seq: selected.seq })}
         />
       )}
@@ -503,17 +521,30 @@ function RegisterView({
         text={
           confirm?.kind === "delete"
             ? mn.register.deleteConfirm(confirm.seq)
-            : ready
-              ? mn.register.checks.ready
-              : mn.register.checks.notReady
+            : confirm?.kind === "discard"
+              ? mn.register.discardConfirm
+              : ready
+                ? mn.register.checks.ready
+                : mn.register.checks.notReady
         }
         confirmDisabled={confirm?.kind === "submit" && !ready}
-        confirmLabel={confirm?.kind === "delete" ? mn.register.deleteItem : mn.register.submit}
-        danger={confirm?.kind === "delete"}
+        confirmLabel={
+          confirm?.kind === "delete"
+            ? mn.register.deleteItem
+            : confirm?.kind === "discard"
+              ? mn.register.discard
+              : mn.register.submit
+        }
+        danger={confirm?.kind === "delete" || confirm?.kind === "discard"}
         pending={busy}
         onConfirm={() => {
           if (confirm?.kind === "delete") void deleteItem(confirm.id);
-          else void submit();
+          else if (confirm?.kind === "discard") {
+            const { then } = confirm;
+            setConfirm(null);
+            setDraft(null);
+            then();
+          } else void submit();
         }}
         onCancel={() => setConfirm(null)}
       >

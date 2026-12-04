@@ -76,10 +76,12 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
   ≥1 item, required columns filled, TOP count ≥ top_min while the TOP column is shown; every failure
   is returned). Grades above L also need «шаардлагатай эсэх» = Тийм, measures, owner and due date,
   and may not be accepted (methodology 2.4.1; `rules.plan_errors`). Sent is read-only.
-- The risk drawer mirrors the sketch's form: 1–5 pickers for likelihood/impact with live level and
-  grade, numbered lists for current controls and planned measures (stored as `1. …
+- The risk drawer mirrors the sketch's form: 1–5 pickers (stacked, one under the other) for
+  likelihood/impact with live level and grade, numbered lists for current controls and planned measures (stored as `1. …
 2. …`).
-- Autosave PATCHes changed fields with the `updatedAt` last seen; a newer row is 409. The server
+- No autosave: edits stay a draft in the drawer until «Хадгалах» (or «+ Шинэ эрсдэл», which saves and
+  opens a blank risk) PATCHes the changed fields with the `updatedAt` last seen; a newer row is 409.
+  Leaving with a draft asks first; the table's TOP star saves at once. The server
   computes level = L×I and rank/grade from the matrix (non-linear lookup).
 - Language: codes and identifiers English; user-visible text Mongolian (`frontend/src/lib/i18n/mn.ts`,
   `backend/app/mn.py`, labels in DB lookup/ref tables). Tables and columns snake_case; JSON camelCase.
