@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
-import { useHydrated } from "@/lib/use-hydrated";
 import type { CycleDetail, CycleStatus, InfoField } from "@/lib/types";
-import { ErrorBox, Notice, inputClass, primaryButton } from "./ui";
+import { Notice, inputClass, type SaveHandle } from "./ui";
 
 export interface CycleInfo {
   year: number;
@@ -44,80 +43,70 @@ function editableFields(status: CycleStatus): readonly InfoField[] {
   return status === "open" ? ["dueDate", "note"] : [];
 }
 
-/** The Үндсэн мэдээлэл card of a cycle: sends only the fields that changed. */
+/** The Үндсэн мэдээлэл card of a cycle: the page's «Хадгалах» sends only the fields that changed. */
 export function CycleInfoForm({
   initial,
   status,
   cycleId,
   revision: initialRevision,
+  ref,
   onSaved,
   onDirtyChange,
-  onPendingChange,
 }: {
   initial: CycleInfo;
   /** The info revision `initial` was loaded at; a save over newer edits is a 409. */
   revision: string;
   status: CycleStatus;
   cycleId: string;
+  ref: Ref<SaveHandle>;
   onSaved: (cycle: CycleDetail) => void;
   onDirtyChange: (dirty: boolean) => void;
-  /** Told when a save starts and ends, so the page runs one save at a time. */
-  onPendingChange: (pending: boolean) => void;
 }) {
   const [saved, setSaved] = useState<Draft>(() => toDraft(initial));
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
-  const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
-  const [pending, setPending] = useState(false);
-  const [savedAt, setSavedAt] = useState(false);
   const [revision, setRevision] = useState(initialRevision);
-  // The submit handler only exists after hydration; until then a click would be a native submit.
-  const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
   const editable = editableFields(status);
   const changed = (Object.keys(draft) as InfoField[]).filter((k) => draft[k] !== saved[k]);
 
   function set(field: InfoField, value: string) {
     const next = { ...draft, [field]: value };
     setDraft(next);
-    setSavedAt(false);
     onDirtyChange((Object.keys(next) as InfoField[]).some((k) => next[k] !== saved[k]));
   }
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setPending(true);
-    setError(null);
+  async function save() {
     const body = toBody(draft);
     const patch = { ...Object.fromEntries(changed.map((k) => [k, body[k]])), revision };
-    onPendingChange(true);
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycleId}`, {
       method: "PATCH",
       body: patch,
     });
-    setPending(false);
-    onPendingChange(false);
-    if (!res.ok) {
-      setError(res);
-      return;
-    }
+    if (!res.ok) return { ok: false as const, error: res };
     const next = toDraft(res.data.cycle);
     setRevision(res.data.cycle.infoRevision);
     setSaved(next);
     setDraft(next);
-    setSavedAt(true);
     onDirtyChange(false);
     onSaved(res.data.cycle);
+    return { ok: true as const };
   }
+  // The browser's own checks (required, min/max, dates) run before anything is sent.
+  useImperativeHandle(ref, () => ({
+    valid: () => formRef.current?.reportValidity() ?? true,
+    save,
+  }));
 
   const field = (name: InfoField) => ({
     name,
     value: draft[name],
-    disabled: !editable.includes(name) || pending,
+    disabled: !editable.includes(name),
     onChange: (e: { target: { value: string } }) => set(name, e.target.value),
     className: inputClass,
   });
 
   return (
-    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-4">
+    <form ref={formRef} onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-4">
       {status === "open" && <Notice>{mn.cycles.openEditable}</Notice>}
       {status === "closed" && <Notice>{mn.cycles.closedReadOnly}</Notice>}
       <div className="fg">
@@ -161,23 +150,6 @@ export function CycleInfoForm({
           <textarea rows={3} maxLength={2000} {...field("note")} />
         </label>
       </div>
-      <ErrorBox error={error} />
-      {editable.length > 0 && (
-        <div className="flex items-center gap-3">
-          <button
-            type="submit"
-            className={primaryButton}
-            disabled={!hydrated || pending || changed.length === 0}
-          >
-            {pending ? mn.common.saving : mn.common.save}
-          </button>
-          {savedAt && (
-            <span className="text-[12.5px] font-medium text-ok" role="status">
-              {mn.common.saved}
-            </span>
-          )}
-        </div>
-      )}
     </form>
   );
 }

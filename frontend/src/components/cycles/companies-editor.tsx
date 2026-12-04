@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useImperativeHandle, useState, type Ref } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
 import type { CycleDetail } from "@/lib/types";
 import { StatusChip, type LookupView } from "../status-chip";
-import { ErrorBox, Notice, primaryButton, secondaryButton } from "./ui";
+import { Notice, secondaryButton, type SaveHandle } from "./ui";
 
 export interface CompanyOption {
   id: string;
@@ -24,17 +24,16 @@ export function CompaniesEditor({
   cycle,
   companies,
   companyStatus,
+  ref,
   onSaved,
   onDirtyChange,
-  onPendingChange,
 }: {
   cycle: CycleDetail;
   companies: CompanyOption[];
   companyStatus: Record<string, LookupView>;
+  ref: Ref<SaveHandle>;
   onSaved: (cycle: CycleDetail) => void;
   onDirtyChange: (dirty: boolean) => void;
-  /** Told when a save starts and ends, so the wizard runs one save at a time. */
-  onPendingChange: (pending: boolean) => void;
 }) {
   const setEditable = cycle.status === "draft";
   const t = mn.cycles.companiesTab;
@@ -50,18 +49,12 @@ export function CompaniesEditor({
   const [sel, setSelState] = useState<Selection>(() => toSelection(cycle));
   // The revision this selection was loaded from; the server refuses a save over newer changes.
   const [revision, setRevision] = useState(cycle.companiesRevision);
-  const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
-  const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [dirty, setDirty] = useState(false);
   // A company that appears later (activated meanwhile) starts unselected.
   const selOf = (id: string) => sel[id] ?? false;
   const selectedCount = rows.filter((r) => selOf(r.id)).length;
 
   function setSel(next: Selection) {
     setSelState(next);
-    setSaved(false);
-    setDirty(true);
     onDirtyChange(true);
   }
 
@@ -70,9 +63,6 @@ export function CompaniesEditor({
   }
 
   async function save() {
-    setPending(true);
-    onPendingChange(true);
-    setError(null);
     const body = {
       revision,
       companyIds: rows.filter((r) => selOf(r.id)).map((r) => r.id),
@@ -81,19 +71,14 @@ export function CompaniesEditor({
       method: "PUT",
       body,
     });
-    setPending(false);
-    onPendingChange(false);
-    if (!res.ok) {
-      setError(res);
-      return;
-    }
+    if (!res.ok) return { ok: false as const, error: res };
     setSelState(toSelection(res.data.cycle));
     setRevision(res.data.cycle.companiesRevision);
-    setSaved(true);
-    setDirty(false);
     onDirtyChange(false);
     onSaved(res.data.cycle);
+    return { ok: true as const };
   }
+  useImperativeHandle(ref, () => ({ valid: () => true, save }));
 
   return (
     <div className="flex flex-col gap-3">
@@ -107,7 +92,6 @@ export function CompaniesEditor({
               type="button"
               className={secondaryButton}
               onClick={() => setAll(true)}
-              disabled={pending}
             >
               {t.selectAll}
             </button>
@@ -115,7 +99,6 @@ export function CompaniesEditor({
               type="button"
               className={secondaryButton}
               onClick={() => setAll(false)}
-              disabled={pending}
             >
               {t.selectNone}
             </button>
@@ -134,7 +117,7 @@ export function CompaniesEditor({
                 type="checkbox"
                 aria-label={`${r.name}: ${t.include}`}
                 checked={selOf(r.id)}
-                disabled={!setEditable || pending}
+                disabled={!setEditable}
                 onChange={(e) => setSel({ ...sel, [r.id]: e.target.checked })}
               />
               <div className="cl">{r.name}</div>
@@ -158,24 +141,6 @@ export function CompaniesEditor({
           );
         })}
       </div>
-      <ErrorBox error={error} />
-      {setEditable && (
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            className={primaryButton}
-            onClick={save}
-            disabled={pending || !dirty}
-          >
-            {pending ? mn.common.saving : mn.common.save}
-          </button>
-          {saved && (
-            <span className="text-[12.5px] font-medium text-ok" role="status">
-              {mn.common.saved}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

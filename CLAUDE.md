@@ -64,7 +64,9 @@ and a `test` stage); nothing is installed or run on the host. Commands and env v
 - Roles: `group_auditor` sees every cycle and company, never writes items; `risk_manager` sees only
   their own company's registers and never draft cycles.
 - Cycle `draft → open → closed`. «Шинэ хуваарь» creates a draft at once (next year, Sep 1–Oct 31)
-  and opens the one-page setup (info, companies, columns; no tabs). Columns follow the sketch's
+  and opens the one-page setup (info, companies, columns; no tabs). The cards have no save of their own:
+  one «Хадгалах» beside Нийтлэх sends every card with unsaved changes (each to its own endpoint, in
+  order, stopping at the first error), and Нийтлэх waits until none is left. Columns follow the sketch's
   template: Заавал (locked: always shown), Автомат (computed), Сонголттой (shown or hidden); the
   auditor only shows/hides them and adds text columns — "required" comes from the template. Publish
   freezes columns, reference version and company set; after that only due date and note change.

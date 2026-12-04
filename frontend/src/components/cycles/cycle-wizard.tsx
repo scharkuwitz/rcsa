@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { mn } from "@/lib/i18n/mn";
+import { useHydrated } from "@/lib/use-hydrated";
 import type { CycleDetail } from "@/lib/types";
 import { StatusChip, type LookupView } from "../status-chip";
 import { CompaniesEditor, type CompanyOption } from "./companies-editor";
@@ -18,6 +19,8 @@ import {
   dangerButton,
   primaryButton,
   secondaryButton,
+  type ApiError,
+  type SaveHandle,
 } from "./ui";
 
 const TABS = ["info", "columns", "companies"] as const;
@@ -27,8 +30,9 @@ const STEP = { draft: 0, open: 1, closed: 2 } as const;
 
 /**
  * Cycle setup on one page, as in the sketch: Үндсэн мэдээлэл and Хамрах компани on the left, the
- * column template on the right, and the lifecycle actions. Each card ("tab" below) saves on its own;
- * publishing waits until no card has unsaved changes.
+ * column template on the right, and the lifecycle actions. The cards ("tabs" below) have no save of
+ * their own: one «Хадгалах» next to the lifecycle actions sends every card with unsaved changes, and
+ * publishing waits until none is left.
  */
 export function CycleWizard({
   initial,
@@ -47,11 +51,18 @@ export function CycleWizard({
   const [cycle, setCycle] = useState(initial);
   const [confirm, setConfirm] = useState<Action | null>(null);
   const [pending, setPending] = useState(false);
-  // The card whose save is in flight: the other cards and the lifecycle actions wait for it, so
-  // responses cannot arrive out of order and an older snapshot can never replace a newer one.
-  const [saving, setSaving] = useState<Tab | null>(null);
-  const busy = pending || saving !== null;
-  const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
+  // A save is in flight: every card and action is locked until it ends, so no edit can be lost
+  // when its result lands and an older snapshot can never replace a newer one.
+  const [saving, setSaving] = useState(false);
+  const [savedOk, setSavedOk] = useState(false);
+  const busy = pending || saving;
+  const hydrated = useHydrated(); // a JS-only button stays disabled until then
+  const handles: Record<Tab, React.RefObject<SaveHandle | null>> = {
+    info: useRef<SaveHandle>(null),
+    columns: useRef<SaveHandle>(null),
+    companies: useRef<SaveHandle>(null),
+  };
+  const [error, setError] = useState<ApiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The revision the open publish confirmation was shown for; publish sends exactly this one.
   const [confirmRevision, setConfirmRevision] = useState<string | null>(null);
@@ -101,6 +112,7 @@ export function CycleWizard({
 
   // A tab that becomes clean (saved, or its edits undone) while showing older data is reloaded.
   function markDirty(k: Tab, d: boolean) {
+    if (d) setSavedOk(false);
     setDirty({ ...dirtyRef.current, [k]: d });
     if (!d && loadedRef.current[k] !== cycleRef.current.revision) reload([k]);
   }
@@ -168,9 +180,31 @@ export function CycleWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function onPendingChange(from: Tab, p: boolean) {
-    if (p) epoch.current += 1;
-    setSaving(p ? from : null);
+  /** Sends every card with unsaved changes, one after another; the first failure stops it. */
+  async function saveAll() {
+    const todo = TABS.filter((k) => dirtyRef.current[k]);
+    if (busy || !todo.length) return;
+    // Check every card's inputs first, so a bad value cannot leave the others half saved.
+    if (!todo.every((k) => handles[k].current?.valid() ?? true)) return;
+    const status = cycleRef.current.status;
+    epoch.current += 1;
+    setSaving(true);
+    setSavedOk(false);
+    setError(null);
+    let ok = true;
+    for (const k of todo) {
+      // A save response showing the cycle changed status elsewhere drops the remaining edits.
+      if (!dirtyRef.current[k]) continue;
+      const res = await handles[k].current?.save();
+      if (res && !res.ok) {
+        setError(res.error);
+        ok = false;
+        break;
+      }
+    }
+    epoch.current += 1;
+    setSaving(false);
+    setSavedOk(ok && cycleRef.current.status === status);
   }
 
   async function run(action: Action) {
@@ -216,8 +250,8 @@ export function CycleWizard({
 
   const card = (k: Tab, children: React.ReactNode) => (
     <section className="card card-body" data-testid={`card-${k}`}>
-      {/* Another card's save in flight locks this one (see `saving`). */}
-      <fieldset disabled={saving !== null && saving !== k} className="min-w-0">
+      {/* A save in flight locks every card (see `saving`). */}
+      <fieldset disabled={busy} className="min-w-0">
         {children}
       </fieldset>
     </section>
@@ -244,6 +278,21 @@ export function CycleWizard({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {savedOk && !anyDirty && (
+            <span className="text-[12.5px] font-medium text-ok" role="status">
+              {mn.common.saved}
+            </span>
+          )}
+          {cycle.status !== "closed" && (
+            <button
+              type="button"
+              className={secondaryButton}
+              onClick={saveAll}
+              disabled={!hydrated || busy || !anyDirty}
+            >
+              {saving ? mn.common.saving : mn.common.save}
+            </button>
+          )}
           {cycle.status === "draft" && (
             <>
               <button
@@ -312,9 +361,9 @@ export function CycleWizard({
                 status={cycle.status}
                 initial={cycle}
                 revision={cycle.infoRevision}
+                ref={handles.info}
                 onSaved={(c) => onSaved("info", c)}
                 onDirtyChange={(d) => markDirty("info", d)}
-                onPendingChange={(p) => onPendingChange("info", p)}
               />
             </>,
           )}
@@ -325,9 +374,9 @@ export function CycleWizard({
               cycle={cycle}
               companies={companies}
               companyStatus={companyStatus}
+              ref={handles.companies}
               onSaved={(c) => onSaved("companies", c)}
               onDirtyChange={(d) => markDirty("companies", d)}
-              onPendingChange={(p) => onPendingChange("companies", p)}
             />,
           )}
         </div>
@@ -337,9 +386,9 @@ export function CycleWizard({
             key={keys.columns}
             cycle={cycle}
             sections={sections}
+            ref={handles.columns}
             onSaved={(c) => onSaved("columns", c)}
             onDirtyChange={(d) => markDirty("columns", d)}
-            onPendingChange={(p) => onPendingChange("columns", p)}
           />,
         )}
       </div>

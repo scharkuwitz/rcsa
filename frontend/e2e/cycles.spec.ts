@@ -81,9 +81,10 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await infoCard.getByLabel("Он", { exact: true }).fill("2099");
   await infoCard.getByLabel("Нэр").fill(title);
   await infoCard.getByLabel("ТОП эрсдэлийн доод тоо").fill("4");
-  await infoCard.getByRole("button", { name: "Хадгалах" }).click();
-  await expect(infoCard.getByRole("status")).toHaveText("Хадгалагдсан");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+  // no card has a save of its own: the one «Хадгалах» by «Нийтлэх» stays off until something changed
+  await expect(page.getByRole("button", { name: "Хадгалах" })).toHaveCount(1);
+  await expect(infoCard.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Нийтлэх" })).toBeDisabled();
 
   // Загвар · баганууд: tags, hide an optional column, show a hidden one, add a text column
   const columnsCard = page.getByTestId("card-columns");
@@ -97,21 +98,29 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await columnsCard.getByLabel("Шинэ баганын нэр").fill("Хохирлын дүн (₮)");
   await columnsCard.getByRole("button", { name: "Нэмэх" }).click();
   await expect(columnsCard.locator('[data-column="custom_1"]')).toContainText("Хохирлын дүн (₮)");
-  await columnsCard.getByRole("button", { name: "Хадгалах" }).click();
-  await expect(columnsCard.getByRole("status")).toHaveText("Хадгалагдсан");
-  const saved = (await (await page.request.get(`/api/cycles/${id}`)).json()).cycle;
-  const col = (key: string) => saved.columns.find((c: { key: string }) => c.key === key);
-  expect(col("description").isEnabled).toBe(false);
-  expect(col("ogsm").isEnabled).toBe(true);
-  expect(col("custom_1")).toMatchObject({ label: "Хохирлын дүн (₮)", dataType: "text" });
 
   // Хамрах компани: two companies (no per-company auditor: every auditor sees every cycle)
   const companiesCard = page.getByTestId("card-companies");
   await companiesCard.getByRole("button", { name: "Цэвэрлэх" }).click();
   await companiesCard.getByLabel("Макс импекс ХХК: Оролцох").check();
   await companiesCard.getByLabel("Сүү ХК: Оролцох").check();
-  await companiesCard.getByRole("button", { name: "Хадгалах" }).click();
-  await expect(companiesCard.getByRole("status")).toHaveText("Хадгалагдсан");
+
+  // nothing is stored until the single save, which sends all three cards
+  const before = (await (await page.request.get(`/api/cycles/${id}`)).json()).cycle;
+  expect(before.title).not.toBe(title);
+  expect(before.companies).not.toHaveLength(2); // a new draft starts with every company
+  await expect(page.getByRole("button", { name: "Нийтлэх" })).toBeDisabled();
+  await page.getByRole("button", { name: "Хадгалах" }).click();
+  await expect(page.getByRole("status")).toHaveText("Хадгалагдсан");
+  await expect(page.getByRole("button", { name: "Хадгалах" })).toBeDisabled();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+  const saved = (await (await page.request.get(`/api/cycles/${id}`)).json()).cycle;
+  const col = (key: string) => saved.columns.find((c: { key: string }) => c.key === key);
+  expect(col("description").isEnabled).toBe(false);
+  expect(col("ogsm").isEnabled).toBe(true);
+  expect(col("custom_1")).toMatchObject({ label: "Хохирлын дүн (₮)", dataType: "text" });
+  expect(saved).toMatchObject({ year: 2099, title, topMin: 4 });
+  expect(saved.companies).toHaveLength(2);
   await expect(page.getByTestId("selected-count")).toHaveText("Хамрах компани · 2");
 
   // Нийтлэх, with confirmation
@@ -119,9 +128,7 @@ test("the auditor creates, configures and publishes a cycle", async ({ page }) =
   await page.getByRole("dialog").getByRole("button", { name: "Нийтлэх" }).click();
   await expect(page.getByTestId("cycle-status")).toHaveText("Нээлттэй");
   await expect(companiesCard.locator("[data-status=open]")).toHaveCount(2);
-  await expect(companiesCard.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
   await expect(columnsCard.getByText("Цикл нийтлэгдсэн тул")).toBeVisible();
-  await expect(columnsCard.getByRole("button", { name: "Хадгалах" })).toHaveCount(0);
 
   // Back restores the list, refreshed: the cycle shows as open with two new companies
   await page.goBack();

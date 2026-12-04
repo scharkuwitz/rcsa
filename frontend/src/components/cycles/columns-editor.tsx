@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useImperativeHandle, useState, type Ref } from "react";
 import { api } from "@/lib/api-client";
 import { mn } from "@/lib/i18n/mn";
 import { COLUMN_SECTIONS, type ColumnInput, type CycleDetail } from "@/lib/types";
 import type { LookupView } from "../status-chip";
-import { ErrorBox, Notice, primaryButton } from "./ui";
+import { Notice, type SaveHandle } from "./ui";
 
 type Column = CycleDetail["columns"][number];
 
@@ -28,39 +28,31 @@ function nextCustomKey(columns: Column[]): string {
 /**
  * The «Загвар · баганууд» card, as in the sketch: the template's columns grouped by section, each
  * shown or hidden with its checkbox and tagged Заавал (always shown), Автомат (computed) or
- * Сонголттой; below them the cycle's own text columns. Saved as one list; editable only while draft.
+ * Сонголттой; below them the cycle's own text columns. Sent as one list by the page's «Хадгалах»;
+ * editable only while draft.
  */
 export function ColumnsEditor({
   cycle,
   sections,
+  ref,
   onSaved,
   onDirtyChange,
-  onPendingChange,
 }: {
   cycle: CycleDetail;
   sections: Record<string, LookupView>;
+  ref: Ref<SaveHandle>;
   onSaved: (cycle: CycleDetail) => void;
   onDirtyChange: (dirty: boolean) => void;
-  /** Told when a save starts and ends, so the page runs one save at a time. */
-  onPendingChange: (pending: boolean) => void;
 }) {
   const editable = cycle.status === "draft";
   const [columns, setColumnsState] = useState<Column[]>(cycle.columns);
   // The revision these columns were loaded from; the server refuses a save over newer changes.
   const [revision, setRevision] = useState(cycle.columnsRevision);
   const [newLabel, setNewLabel] = useState("");
-  const [error, setError] = useState<{ message: string; details: string[] } | null>(null);
-  const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  // Controls are locked while a save is in flight, so no edit can be lost when its result lands.
-  const canEdit = editable && !pending;
   const t = mn.cycles.columns;
 
   function setColumns(next: Column[]) {
     setColumnsState(next);
-    setSaved(false);
-    setDirty(true);
     onDirtyChange(true);
   }
 
@@ -92,26 +84,18 @@ export function ColumnsEditor({
   }
 
   async function save() {
-    setPending(true);
-    onPendingChange(true);
-    setError(null);
     const res = await api<{ cycle: CycleDetail }>(`/api/cycles/${cycle.id}/columns`, {
       method: "PUT",
       body: { columns: columns.map(toInput), revision },
     });
-    setPending(false);
-    onPendingChange(false);
-    if (!res.ok) {
-      setError(res);
-      return;
-    }
+    if (!res.ok) return { ok: false as const, error: res };
     setColumnsState(res.data.cycle.columns);
     setRevision(res.data.cycle.columnsRevision);
-    setSaved(true);
-    setDirty(false);
     onDirtyChange(false);
     onSaved(res.data.cycle);
+    return { ok: true as const };
   }
+  useImperativeHandle(ref, () => ({ valid: () => true, save }));
 
   const custom = columns.filter((c) => !c.isSystem);
 
@@ -140,7 +124,7 @@ export function ColumnsEditor({
                     type="checkbox"
                     aria-label={`${c.label}: ${t.show}`}
                     checked={c.isEnabled}
-                    disabled={!canEdit || c.isLocked}
+                    disabled={c.isLocked}
                     onChange={(e) => show(c.key, e.target.checked)}
                   />
                   <div>
@@ -169,7 +153,6 @@ export function ColumnsEditor({
                 <button
                   type="button"
                   className="tag"
-                  disabled={pending}
                   aria-label={`${c.label}: ${t.remove}`}
                   onClick={() => setColumns(columns.filter((x) => x.key !== c.key))}
                 >
@@ -189,7 +172,6 @@ export function ColumnsEditor({
                 placeholder={t.newPlaceholder}
                 maxLength={200}
                 value={newLabel}
-                disabled={!canEdit}
                 onChange={(e) => setNewLabel(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -202,7 +184,7 @@ export function ColumnsEditor({
                 type="button"
                 className="btn btn-ghost"
                 onClick={addCustom}
-                disabled={!canEdit || !newLabel.trim()}
+                disabled={!newLabel.trim()}
               >
                 {t.add}
               </button>
@@ -218,24 +200,6 @@ export function ColumnsEditor({
           )}
         </div>
       </div>
-      <ErrorBox error={error} />
-      {editable && (
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            className={primaryButton}
-            onClick={save}
-            disabled={pending || !dirty}
-          >
-            {pending ? mn.common.saving : mn.common.save}
-          </button>
-          {saved && (
-            <span className="text-[12.5px] font-medium text-ok" role="status">
-              {mn.common.saved}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }
