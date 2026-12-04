@@ -8,6 +8,18 @@ export const primaryButton = "btn btn-pri";
 export const secondaryButton = "btn btn-ghost";
 export const dangerButton = "btn btn-danger";
 
+/** A server error as the page shows it. */
+export type ApiError = { message: string; details: string[] };
+
+/**
+ * What a card offers the page's single «Хадгалах»: `valid` runs the card's own input checks before
+ * anything is sent, `save` sends its unsaved changes.
+ */
+export interface SaveHandle {
+  valid: () => boolean;
+  save: () => Promise<{ ok: true } | { ok: false; error: ApiError }>;
+}
+
 /** A server error: the Mongolian message plus every detail the server listed. */
 export function ErrorBox({ error }: { error: { message: string; details: string[] } | null }) {
   if (!error) return null;
