@@ -169,6 +169,10 @@ test("publish → Шинэ → add and fill items → 5 TOP → submit → read-
   expect(
     (await (await page.request.get(`/api/cycle-companies/${ccId}`)).json()).register.items[0].risk,
   ).toBe("");
+  // reselecting the open risk is a no-op: no dialog, the draft stays as typed
+  await page.locator('[data-item="1"]').getByRole("button", { name: "№1 эрсдэл", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(drawer.getByRole("status")).toHaveText("Хадгалаагүй өөрчлөлттэй");
   await drawer.getByRole("button", { name: "Хаах" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Болих" }).click();
   await expect(drawer.getByRole("textbox", { name: "Эрсдэл", exact: true })).toHaveValue(

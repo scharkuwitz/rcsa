@@ -159,6 +159,11 @@ function RegisterView({
     else action();
   }
 
+  /** Opens a risk; reselecting the open one changes nothing, so its draft and the drawer stay in step. */
+  function open(id: string) {
+    if (id !== selectedId) leave(() => onSelect(id));
+  }
+
   /** A refused write: show why, and reload when the status changed under us (sent, closed). */
   function refused(res: { status: number; message: string; details: string[] }) {
     setError(res);
@@ -426,7 +431,7 @@ function RegisterView({
                   <tr
                     key={item.id}
                     data-item={item.seq}
-                    onClick={() => leave(() => onSelect(item.id))}
+                    onClick={() => open(item.id)}
                     className={`cursor-pointer ${item.id === selectedId ? "bg-pri-soft!" : ""}`}
                   >
                     <td>
@@ -437,7 +442,7 @@ function RegisterView({
                         className="font-mono font-semibold text-pri hover:underline"
                         onClick={(e) => {
                           e.stopPropagation();
-                          leave(() => onSelect(item.id));
+                          open(item.id);
                         }}
                       >
                         {item.seq}
